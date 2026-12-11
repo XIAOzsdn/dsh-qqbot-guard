@@ -1,6 +1,25 @@
 # 更新记录
 
-> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.3**。
+> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.4**。
+
+## v1.7.4
+
+### 协议端：默认换成 Lagrange.OneBot，并支持多协议端切换
+
+- **默认协议端改为 Lagrange.OneBot**（`napcat.backend = 'lagrange'`，默认地址 `ws://127.0.0.1:8081`）
+  - 纯协议实现，登录凭据持久化在本地 `keystore.json`，掉线后**自动复用缓存重新登录**，不需要开 QQ 客户端、不需要反复扫码
+  - 相比 QQNT 插件形态（NapCat / LLOneBot），不受 QQ 客户端更新、退出影响，长期挂机更稳定
+  - 禁言、踢人、全员禁言、撤回、群公告、入群审批等功能全部保留（都是 OneBot v11 标准动作）
+- **多协议端支持**：`lib/onebot-backend.js` 新增协议端预设，面板新增「协议端类型」下拉
+  - `lagrange`（默认）/ `napcat` / `llonebot` / `gocqhttp` / `custom`
+  - 地址留空时自动套用该协议端的默认端口；未知类型回退 Lagrange
+- **掉线自动处理（保活自愈）**：`napcat.keepAlive`（默认开）
+  - 每 `healthCheckMs`（默认 60 秒）调用一次协议端 `get_status`，连续 `healthFailLimit`（默认 2 次）失败判定掉线
+  - 掉线后自动：强制重连 → 按启动命令拉起协议端进程（冷却 `restartCooldownMs`）→ NapCat/LLOneBot 额外尝试 WebUI「快速登录」静默重登
+  - 全过程写审计（`transport-health` / `relogin`），失败原因一并记录，不再静默失败
+- 新增配置项：`napcat.backend`、`napcat.keepAlive`、`napcat.autoRelogin`、`napcat.healthCheckMs`、`napcat.healthFailLimit`、`napcat.restartCooldownMs`
+- 新增方法：`NapCatTransport.forceReconnect()`（假死时强制重连，且不影响自动重连逻辑）
+- 单测新增：协议端预设、默认回退、配置合并优先级（`test/onebot-backend.test.js`）
 
 ## v1.7.3
 

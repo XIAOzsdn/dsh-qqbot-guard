@@ -3,7 +3,7 @@
 > 只做群管理：违规防护、入群审批、入群欢迎、入群答题、观察期、公告发布与管理。  
 > 默认不聊天；可选的「普通用户 AI 通道」只在非信任成员 @机器人 时提供受控的轻量闲聊，管理操作一律拦截。
 
-- 当前版本：**v1.7.3**
+- 当前版本：**v1.7.4**
 - 更新记录：**[CHANGELOG.md](./CHANGELOG.md)**
 - 指令集与普通用户边界：**[COMMANDS.md](./COMMANDS.md)**
 - 本仓库默认分支：**`main`**
@@ -23,7 +23,7 @@
 | 上游原版分支 | `main`（本次重写基于上传包 `dsh-qqbot-main.zip` 的源码） |
 | 本仓库 | [https://github.com/XIAOzsdn/dsh-qqbot-guard](https://github.com/XIAOzsdn/dsh-qqbot-guard) |
 | 本仓库默认分支 | `main` |
-| 本版标签 | `v1.7.3` |
+| 本版标签 | `v1.7.4` |
 | 关系 | 保留原版核心群管理能力，移除原版的 AI 会话/表情包/语音模块，改为可选、可关停的 AI 辅助，并对架构、面板、依赖和资源占用做重写 |
 
 ### 与上游同步
@@ -413,11 +413,13 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 
 ### 【14】普通 QQ 账号管理（NapCat 模式，v1.6.4 起为唯一连接方式）
 
-> **v1.6.4 重大变更**：官方 QQBot（AppID / AppSecret）连接已**彻底移除**，插件只通过普通 QQ 账号（NapCat / OneBot v11）工作；设置里不再有 AppID/AppSecret 字段。旧配置文件里的这两个键会被忽略。
+> **v1.6.4 重大变更**：官方 QQBot（AppID / AppSecret）连接已**彻底移除**，插件只通过普通 QQ 账号（OneBot v11 协议端）工作；设置里不再有 AppID/AppSecret 字段。旧配置文件里的这两个键会被忽略。
+>
+> **v1.7.4 变更**：协议端**默认改为 Lagrange.OneBot**（纯协议、keystore 持久登录），并支持在面板里切换 NapCat / LLOneBot / go-cqhttp / 自定义。
 
-用**普通 QQ 账号**（NapCat / OneBot v11 协议端）管理群，限制少很多：
+用**普通 QQ 账号**（OneBot v11 协议端）管理群，限制少很多：
 
-| 能力 | 普通 QQ 账号（NapCat） |
+| 能力 | 普通 QQ 账号（OneBot v11） |
 |---|---|
 | 收群消息 | **全量群消息**（可做入群答题、刷屏检测等） |
 | 成员列表 | `get_group_member_list` 直接读 |
@@ -425,36 +427,48 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 | 全员禁言 | 原生 `set_group_whole_ban` |
 | 群公告 | 原生 `_send_group_notice`（置顶 / 需确认） |
 
-**配置**（设置 → NapCat）：
+### 协议端选型（设置 → 协议端连接 → 协议端类型）
+
+| 类型 | 登录持久性 | 是否需 QQ 客户端 | 默认地址 | 说明 |
+|---|---|---|---|---|
+| **Lagrange.OneBot（默认）** | 高：本地 `keystore.json`，掉线自动复用缓存重登 | 否 | `ws://127.0.0.1:8081` | 纯协议实现，长期挂机最省心；需配置签名服务器 |
+| NapCat | 中：需 `quickLogin` 缓存才能免扫码 | 否（Shell 无头版） | `ws://127.0.0.1:3001` | 功能全，但缓存失效后要重新登录 QQ |
+| LLOneBot | 中：跟随 QQ 客户端登录态 | 是 | `ws://127.0.0.1:3001` | QQ 退出/更新后需重新登录 |
+| go-cqhttp | — | 否 | `ws://127.0.0.1:6700` | 老牌实现，已停止维护 |
+| 自定义 | 取决于实现 | 取决于实现 | 自行填写 | 任意兼容 OneBot v11 的协议端 |
+
+**配置**（设置 → 协议端连接）：
 
 ```jsonc
 {
   "napcat": {
     "enabled": true,
-    "wsUrl": "ws://127.0.0.1:3001",      // NapCat 的 WS 地址
-    "token": ""                           // 若 NapCat 设了 access_token 就填
+    "backend": "lagrange",                // lagrange | napcat | llonebot | gocqhttp | custom
+    "wsUrl": "ws://127.0.0.1:8081",       // 留空则按协议端类型套用默认端口
+    "token": "",                           // 协议端设了 access_token 才填
+    "keepAlive": true,                     // 保活巡检：假死/掉线自动处理
+    "autoRelogin": true                    // NapCat/LLOneBot 掉线后用 WebUI 快速登录静默重登
   }
 }
 ```
 
 前提条件：
 
-1. 本机/同网段运行 NapCat（或其它 OneBot v11 实现），开启**正向 WebSocket**；
+1. 本机/同网段运行协议端，开启**正向 WebSocket**；
 2. 用它登录**在群里是管理员/群主**的 QQ 账号（禁言、踢人、发公告都需要权限）；
-3. **该 QQ 号不能同时在其它 QQ 客户端登录**——QQ 同一账号只允许一个在线会话，否则 NapCat 会报“当前账号已登录，无法重复登录”且 WS 不会启动；
+3. **该 QQ 号不能同时在其它 QQ 客户端登录**——QQ 同一账号只允许一个在线会话，否则协议端会报“当前账号已登录，无法重复登录”且 WS 不会启动；
 4. 保存设置后插件自动重连。
 
-> **QQ 没开也能用（v1.6.7）**：设置 → NapCat 打开「协议端自动启动」，并填「协议端启动命令」——WS 地址探测不通时，插件会自己执行该命令拉起协议端，再连接。
+> **掉线自动处理（v1.7.4）**：保活巡检每 60 秒向协议端要一次状态，连续 2 次失败即判定掉线，随后自动「强制重连 → 按启动命令拉起协议端 → 静默重登」，全过程写审计（`transport-health` / `relogin`），不再静默失效。参数：`healthCheckMs`、`healthFailLimit`、`restartCooldownMs`。
 >
-> 推荐直接指向**无头 NapCat.Shell**（自带运行时、不启动 QQ 客户端、内存约 100–200MB）：
+> **协议端没开也能用**：打开「协议端自动启动」并填「协议端启动命令」——WS 探测不通时插件会自己执行该命令拉起协议端，再连接。
 >
 > ```text
 > C:\napcat\napcat.bat -q <QQ号>
 > ```
 >
-> 也可以填计划任务（如 `schtasks /run /TN "NapCat QQ Bot"`）。这样 QQ 客户端可以完全关闭甚至卸载，插件仍能正常收发消息。
->
-> 想换其它 OneBot v11 后端（Lagrange 等）只需把 `wsUrl` 指向它的 WebSocket 服务；注意 Lagrange 需要自备签名服务器。
+> 也可以填计划任务（如 `schtasks /run /TN "Lagrange QQ Bot"`）。
+
 
 > **数据说明**：不会删除任何本地文件。v1.6.4 起群/成员标识就是 QQ 号/群号；旧版留下的 openid 台账会保留但不再对应，新群按 QQ 号重新登记；全局设置沿用。
 

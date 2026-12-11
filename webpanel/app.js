@@ -1531,7 +1531,16 @@ function renderSettings(el) {
         <span class="pill ${napcatState.connected ? 'ok' : 'off'}">${esc(napcatState.connected ? '已连接' : (napcatState.lastError ? '连接异常' : '未连接'))}</span>
       </div>
       <div class="grid cols-2" style="margin-top:10px">
-        <label class="field"><span>WebSocket 地址</span><input id="s-napcat-url" value="${esc(napcat.wsUrl || '')}" placeholder="ws://127.0.0.1:3001" ${disabledAttr(ro)}></label>
+        <label class="field"><span>协议端类型</span>
+          <select id="s-napcat-backend" ${disabledAttr(ro)}>
+            <option value="lagrange" ${(napcat.backend || 'lagrange') === 'lagrange' ? 'selected' : ''}>Lagrange.OneBot（纯协议·默认）</option>
+            <option value="napcat" ${napcat.backend === 'napcat' ? 'selected' : ''}>NapCat</option>
+            <option value="llonebot" ${napcat.backend === 'llonebot' ? 'selected' : ''}>LLOneBot</option>
+            <option value="gocqhttp" ${napcat.backend === 'gocqhttp' ? 'selected' : ''}>go-cqhttp</option>
+            <option value="custom" ${napcat.backend === 'custom' ? 'selected' : ''}>自定义 OneBot v11</option>
+          </select>
+        </label>
+        <label class="field"><span>WebSocket 地址</span><input id="s-napcat-url" value="${esc(napcat.wsUrl || '')}" placeholder="ws://127.0.0.1:8081" ${disabledAttr(ro)}></label>
         <label class="field"><span>Token（可留空；留空保持不变）</span><input id="s-napcat-token" type="password" placeholder="${napcat.token ? '已设置，留空不变' : '未设置'}" ${disabledAttr(ro)}></label>
         <label class="field"><span>缓存时长（分钟，0 = 每次重新拉取）</span><input id="s-napcat-ttl" type="number" min="0" max="1440" value="${Math.round((Number(napcat.cacheTtlMs) || 0) / 60000)}" ${disabledAttr(ro)}></label>
         <label class="field"><span>调用超时（毫秒）</span><input id="s-napcat-timeout" type="number" min="1000" max="15000" step="500" value="${Number(napcat.timeoutMs) || 4000}" ${disabledAttr(ro)}></label>
@@ -2023,6 +2032,7 @@ function renderSettings(el) {
     s.napcat.autoSync = $('s-napcat-auto').checked;
     s.napcat.autoDetect = $('s-napcat-detect').checked;
     s.napcat.noCache = $('s-napcat-nocache').checked;
+    s.napcat.backend = $('s-napcat-backend').value;
     s.napcat.wsUrl = $('s-napcat-url').value.trim();
     const napcatToken = $('s-napcat-token').value;
     if (napcatToken) s.napcat.token = napcatToken;
