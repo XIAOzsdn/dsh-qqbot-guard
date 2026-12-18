@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi } from '../lib/onebot-backend.js';
+import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
 import { BotManager } from '../lib/bot.js';
 
@@ -70,6 +70,19 @@ test('老配置按端口推断协议端（避免 NapCat 被误判成默认 Lagra
 });
 
 /* ---------------- 自动拉起协议端的防重复（v1.7.5 修复进程雪崩） ---------------- */
+
+test('ANSI 背景色二维码：按颜色还原成 HTML', () => {
+  // 模拟终端：白底空格 + 黑底空格交替，共 40 个空格（满足最小宽度）
+  const line = '\u001B[47m' + ' '.repeat(20) + '\u001B[40m' + ' '.repeat(20) + '\u001B[0m';
+  assert.equal(ansiLineToHtml(line).colored, true);
+  const block = Array.from({ length: 12 }, () => line).join('\n');
+  const html = extractConsoleQrHtml(block);
+  assert.ok(html.includes('background:#fff'), '应保留白色块');
+  assert.ok(html.includes('background:#000'), '应保留黑色块');
+  assert.equal(html.split('\n').length, 12);
+  // 纯文字输出不应误判
+  assert.equal(extractConsoleQrHtml('普通日志输出，没有任何二维码内容'), '');
+});
 
 test('控制台二维码：去 ANSI 与块提取', () => {
   assert.equal(stripAnsi('\u001B[32m你好\u001B[0m'), '你好');

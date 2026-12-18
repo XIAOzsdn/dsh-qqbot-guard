@@ -1984,8 +1984,10 @@ function renderSettings(el) {
         return;
       }
       if (box) {
-        box.innerHTML = `<div class="hint">用手机 QQ 扫描下面的二维码（约 2 分钟有效）</div>
-          <pre style="background:#000;color:#fff;font:4px/1 ui-monospace,Consolas,monospace;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%">${esc(r2.data.qr || '')}</pre>`;
+        const body = r2.data.html
+          ? `<pre style="background:#000;color:#fff;font:3px/1 ui-monospace,Consolas,monospace;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%">${r2.data.html}</pre>`
+          : `<pre style="background:#000;color:#fff;font:4px/1 ui-monospace,Consolas,monospace;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%">${esc(r2.data.qr || '')}</pre>`;
+        box.innerHTML = `<div class="hint">用手机 QQ 扫描下面的二维码（约 2 分钟有效）</div>${body}`;
       }
       return;
     }

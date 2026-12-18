@@ -1635,8 +1635,14 @@ window.__ModuleLoader__.load({
         setErr('');
         var r = await api('napcat/login/console', {});
         setCqBusy('');
-        if (!r.ok) { setErr((r.error && r.error.message) || '取二维码失败'); return; }
-        setConsoleQr(r.data.qr || '');
+        if (!r.ok) {
+          var msg = (r.error && r.error.message) || '取二维码失败';
+          var tail = r.error && r.error.extra && r.error.extra.tail;
+          if (tail) msg += '\n\n协议端最近输出：\n' + tail;
+          setErr(msg);
+          return;
+        }
+        setConsoleQr(r.data || null);
       }
 
       var webui = (info && info.webui) || null;
@@ -1659,9 +1665,15 @@ window.__ModuleLoader__.load({
           consoleQr
             ? h('div', { style: { marginTop: 12 } },
               h('div', { className: 'qqg-sub' }, '用手机 QQ 扫描下面的二维码（约 2 分钟有效）'),
-              h('pre', { className: 'qqg-qr', style: { marginTop: 8 } }, consoleQr))
+              consoleQr.html
+                ? h('pre', {
+                  className: 'qqg-qr',
+                  style: { marginTop: 8, fontSize: '3px' },
+                  dangerouslySetInnerHTML: { __html: consoleQr.html },
+                })
+                : h('pre', { className: 'qqg-qr', style: { marginTop: 8 } }, consoleQr.qr || ''))
             : null,
-          err ? h('div', { className: 'qqg-note', style: { color: '#b02020' } }, err) : null,
+          err ? h('div', { className: 'qqg-note', style: { color: '#b02020', whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' } }, err) : null,
           h('div', { className: 'qqg-hint', style: { marginTop: 8 } },
             '二维码取自协议端进程的控制台输出；若读不到，请直接在该协议端窗口里扫码。登录态由协议端保存，掉线自动重连。'));
       }
