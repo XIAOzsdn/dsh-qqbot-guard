@@ -1910,6 +1910,25 @@ function renderSettings(el) {
           : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : '协议端不可达');
     }
     if (!body) return;
+    // 纯协议端（Lagrange/go-cqhttp 等）不支持插件扫码：展示三种登录方式，不再弹错误
+    if (data?.supported === false) {
+      const qrBtn = $('s-login-qr-btn');
+      if (qrBtn) qrBtn.style.display = 'none';
+      const methods = data.methods || [];
+      body.innerHTML = `<div class="hint">${esc(data.hint || '')}</div>`
+        + methods.map((m) => `<div style="margin-top:8px">${esc(m.name)} `
+          + `<span class="pill ${m.available ? 'ok' : 'off'}">${m.available ? '可用' : '不可用'}</span>`
+          + `<div class="hint">${esc(m.detail)}</div>`
+          + `${m.url ? `<button class="btn ghost" data-open="${esc(m.url)}" type="button">打开协议端 WebUI</button>` : ''}</div>`).join('');
+      body.querySelectorAll('button[data-open]').forEach((btn) => {
+        btn.addEventListener('click', () => { try { window.open(btn.dataset.open, '_blank'); } catch { /* ignore */ } });
+      });
+      const qb = $('s-login-quick');
+      if (qb) qb.innerHTML = '';
+      return;
+    }
+    const qrBtn = $('s-login-qr-btn');
+    if (qrBtn) qrBtn.style.display = '';
     const rows = [];
     if (webui?.reason) rows.push(`<div class="hint">${esc(webui.reason)}</div>`);
     if (webui?.reachable) {

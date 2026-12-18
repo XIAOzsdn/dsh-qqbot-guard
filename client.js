@@ -1626,13 +1626,29 @@ window.__ModuleLoader__.load({
 
       var webui = (info && info.webui) || null;
 
-      // 纯协议端（Lagrange / go-cqhttp 等）没有 WebUI 扫码接口：只提示，不报错
+      // 纯协议端（Lagrange / go-cqhttp 等）没有 WebUI 扫码接口：列出三种登录方式及可用性
       if (info && info.supported === false) {
+        var methodList = info.methods || [];
         return h('div', { className: 'qqg-card' },
-          h('h4', null, 'QQ 账号登录', h('span', { className: 'qqg-sub' }, (info.backendLabel || '当前协议端') + ' · 由协议端自行登录')),
-          h('div', { className: 'qqg-note' }, info.hint || '当前协议端不支持插件扫码登录，请在该协议端自带的控制台完成 QQ 登录。'),
+          h('h4', null, 'QQ 账号登录', h('span', { className: 'qqg-sub' }, (info.backendLabel || '当前协议端') + ' · 由协议端完成登录')),
+          h('div', { className: 'qqg-note' }, info.hint || '当前协议端不支持插件扫码登录，请在协议端自带的控制台完成 QQ 登录。'),
+          h('div', { className: 'qqg-list', style: { marginTop: 10 } },
+            methodList.map(function (m) {
+              return h('div', { className: 'qqg-item', key: m.id },
+                h('div', { className: 'qqg-main' },
+                  h('div', null, m.name + ' ',
+                    h('span', { className: 'qqg-pill', 'data-t': m.available ? 'ok' : 'off' }, m.available ? '可用' : '不可用')),
+                  h('div', { className: 'qqg-sub' }, m.detail)),
+                m.url
+                  ? h(Btn, {
+                    onClick: function () {
+                      try { window.open(m.url, '_blank'); } catch (e) { /* ignore */ }
+                    },
+                  }, '打开协议端 WebUI')
+                  : null);
+            })),
           h('div', { className: 'qqg-hint', style: { marginTop: 8 } },
-            '插件只负责连接 WebSocket；登录态由协议端自己保存，掉线后会自动重连，无需每次重新扫码。'));
+            '插件只负责连接 WebSocket；登录态由协议端自己保存，掉线后会自动重连。'));
       }
       var account = (info && info.account) || {};
       var quick = (info && info.quick) || [];
@@ -1683,7 +1699,7 @@ window.__ModuleLoader__.load({
           : null,
         !loggedIn && quick.length
           ? h('div', { style: { marginTop: 8 } },
-            h('div', { className: 'qqg-sub' }, '本机登录过的账号（点一下直接登录）'),
+            h('div', { className: 'qqg-sub' }, 'QQ 客户端登录 · 本机登录过的账号（点一下直接登录）'),
             h('div', { className: 'qqg-row', style: { marginTop: 6 } },
               quick.map(function (q) {
                 return h(Btn, {
@@ -1698,6 +1714,8 @@ window.__ModuleLoader__.load({
             '已用普通 QQ 账号在线：收发消息、群管理、（充值时）浏览器自动化都用这个账号，不需要 QQ 客户端。',
             '换号请在协议端控制台退出后重新扫码，或改启动命令用别的账号启动。')
           : null,
+        h('div', { className: 'qqg-hint', style: { marginTop: 6 } },
+          '账号密码登录：腾讯已关闭第三方协议端的密码登录，无法使用；请用扫码或 QQ 客户端快速登录。'),
         err ? h('div', { className: 'qqg-note', style: { color: '#b02020' } }, err) : null,
         h('div', { className: 'qqg-row', style: { marginTop: 10 } },
           h(Field, { label: '协议端 WebUI 地址', hint: '协议端 WebUI 默认 http://127.0.0.1:6099' },
