@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, appendFileSync } from 'node:fs';
 import { Store } from './lib/store.js';
 import { BotManager } from './lib/bot.js';
+import { resolveBackendConfig } from './lib/onebot-backend.js';
 import { Config, mergeSettings } from './lib/config.js';
 import { buildSaveSettings, mountRoutes } from './lib/http.js';
 import { createApi } from './lib/api.js';
@@ -142,7 +143,14 @@ export function apply(ctx, config) {
   }
 
   if (runtime.store.settings.autoConnect) {
-    void runtime.startBot();
+    // 延迟到宿主启动完成后再连；且必须吞掉异常，任何失败都不能变成未捕获拒绝把宿主带走
+    const t = setTimeout(() => {
+      if (runtime.disposed) return;
+      void runtime.startBot().catch((error) => {
+        logger.warn?.(`[qqbot-guard] 自动连接失败（已忽略，不影响宿主）：${errorText(error)}`);
+      });
+    }, 3000);
+    if (t.unref) t.unref();
   } else {
     logger.info?.('[qqbot-guard] 自动连接已关闭，可在面板里手动连接');
   }
@@ -916,8 +924,13 @@ function createRuntime(ctx, config, logger) {
       return false;
     }
     if (bot && (bot.state === 'online' || bot.state === 'connecting')) return true;
-    if (!store.settings.napcat?.enabled || !store.settings.napcat?.wsUrl) {
-      logger.info?.('[qqbot-guard] 请先启用 NapCat 并填写 WS 地址（ws://127.0.0.1:3001）');
+    if (!store.settings.napcat?.enabled) {
+      logger.info?.('[qqbot-guard] 请先启用协议端连接');
+      return false;
+    }
+    const backendCfg = resolveBackendConfig(store.settings.napcat);
+    if (!backendCfg.wsUrl) {
+      logger.info?.(`[qqbot-guard] 请先填写「${backendCfg.label}」的 WebSocket 地址`);
       return false;
     }
     const next = new BotManager({

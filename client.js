@@ -2024,7 +2024,16 @@ window.__ModuleLoader__.load({
             h(Field, { label: '协议端类型' },
               h(Select, {
                 value: napcatCfg.backend || 'lagrange',
-                onChange: function (v) { set('napcat.backend', v); },
+                onChange: function (v) {
+                  var preset = ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700', custom: '' })[v] || '';
+                  var url = (napcatCfg.wsUrlByBackend || {})[v] || preset;
+                  var cmd = (napcatCfg.startCommandByBackend || {})[v] || '';
+                  set('napcat.backend', v);
+                  set('napcat.wsUrl', url);
+                  set('napcat.wsUrlByBackend.' + v, url);
+                  set('napcat.startCommand', cmd);
+                  set('napcat.startCommandByBackend.' + v, cmd);
+                },
                 options: [
                   { value: 'lagrange', label: 'Lagrange.OneBot（纯协议·默认）' },
                   { value: 'napcat', label: 'NapCat' },
@@ -2034,7 +2043,20 @@ window.__ModuleLoader__.load({
                 ],
               })),
             h(Field, { label: 'WebSocket 地址' },
-              h(TextInput, { value: napcatCfg.wsUrl || '', placeholder: 'ws://127.0.0.1:8081', onChange: function (v) { set('napcat.wsUrl', v); } })),
+              h(TextInput, {
+                value: (function () {
+                  var b = napcatCfg.backend || 'lagrange';
+                  var mapped = (napcatCfg.wsUrlByBackend || {})[b];
+                  if (mapped) return mapped;
+                  if (b === 'custom') return napcatCfg.wsUrl || '';
+                  return ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' })[b] || '';
+                })(),
+                placeholder: 'ws://127.0.0.1:8081',
+                onChange: function (v) {
+                  set('napcat.wsUrl', v);
+                  set('napcat.wsUrlByBackend.' + (napcatCfg.backend || 'lagrange'), v);
+                },
+              })),
             h(Field, { label: 'Token（可留空；留空保持不变）' },
               h(TextInput, {
                 type: 'password',

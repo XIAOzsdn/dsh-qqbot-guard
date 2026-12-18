@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
+import { BotManager } from '../lib/bot.js';
 
 test('wsTarget 解析 ws/wss 地址', () => {
   assert.deepEqual(wsTarget('ws://127.0.0.1:3001'), { host: '127.0.0.1', port: 3001 });
@@ -63,4 +67,105 @@ test('老配置按端口推断协议端（避免 NapCat 被误判成默认 Lagra
   const out = normalizeSettings({ napcat: { enabled: true, wsUrl: 'ws://127.0.0.1:3001' } });
   assert.equal(out.value.napcat.backend, 'napcat');
   assert.equal(out.errors.filter((e) => !e.includes('已忽略')).length, 0);
+});
+
+/* ---------------- 自动拉起协议端的防重复（v1.7.5 修复进程雪崩） ---------------- */
+
+test('协议端隔离：选 Lagrange 不会沿用 NapCat 的地址和启动命令', () => {
+  const lagrange = resolveBackendConfig({
+    backend: 'lagrange',
+    wsUrl: 'ws://127.0.0.1:3001',
+    startCommand: 'C:\\napcat\\napcat.bat -q 123',
+  });
+  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8081');
+  assert.equal(lagrange.startCommand, '');
+
+  const napcat = resolveBackendConfig({
+    backend: 'napcat', wsUrl: '', startCommand: 'C:\\napcat\\napcat.bat -q 123',
+  });
+  assert.equal(napcat.wsUrl, 'ws://127.0.0.1:3001');
+  assert.equal(napcat.startCommand, 'C:\\napcat\\napcat.bat -q 123');
+
+  const mapped = resolveBackendConfig({
+    backend: 'gocqhttp',
+    wsUrlByBackend: { gocqhttp: 'ws://127.0.0.1:6701' },
+    startCommandByBackend: { gocqhttp: 'C:\\gocq\\gocqhttp.exe' },
+  });
+  assert.equal(mapped.wsUrl, 'ws://127.0.0.1:6701');
+  assert.equal(mapped.startCommand, 'C:\\gocq\\gocqhttp.exe');
+});
+function makeTestBot(dir, audits = []) {
+  const store = {
+    dir,
+    settings: normalizeSettings({}).value,
+    appendAudit: (e) => audits.push(e),
+    saveSettings() {},
+    snapshot: () => ({ groups: [], counters: {}, groupCount: 0, memberCount: 0, pendingCount: 0 }),
+    listPending: () => [], readAudit: () => [], listBlacklist: () => [], listQuizzes: () => [],
+  };
+  const logger = { info() {}, warn() {}, error() {} };
+  return { bot: new BotManager({ store, logger, watchJoinRequests: false, ai: null }), audits };
+}
+
+test('协议端进程存活判断', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-alive-'));
+  const { bot } = makeTestBot(dir);
+  bot.backendChild = { pid: 1, exitCode: null, killed: false };
+  assert.equal(bot.backendChildAlive(), true);
+  bot.backendChild = { pid: 1, exitCode: 0, killed: false };
+  assert.equal(bot.backendChildAlive(), false);
+  bot.backendChild = undefined;
+  assert.equal(bot.backendChildAlive(), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('PID 文件：记录、探测存活、按 pid 清理', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-pid-'));
+  const { bot } = makeTestBot(dir);
+  writeFileSync(join(dir, 'backend.pid'), String(process.pid));
+  assert.equal(bot.readBackendPid(), process.pid);
+  // pid 不匹配时不清（避免误删别人写的记录）
+  bot.clearBackendPid(process.pid + 1);
+  assert.equal(bot.readBackendPid(), process.pid);
+  bot.clearBackendPid(process.pid);
+  assert.equal(bot.readBackendPid(), 0);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('自动拉起：达到每小时预算上限后不再 spawn，并写审计', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-cap-'));
+  const { bot, audits } = makeTestBot(dir);
+  writeFileSync(join(dir, 'backend-spawn.json'), JSON.stringify({ date: new Date().toLocaleDateString('sv-SE'), count: 5 }));
+  await bot.ensureBackend({
+    enabled: true, autoStart: true, backend: 'lagrange',
+    startCommandByBackend: { lagrange: 'echo x' },
+    wsUrlByBackend: { lagrange: 'ws://127.0.0.1:1' }, maxAutoStarts: 3,
+  });
+  assert.equal(bot.spawnAttempts, 0, '超出预算不应继续拉起');
+  assert.ok(audits.some((a) => a.code === 'BACKEND_SPAWN_CAP'));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('自动拉起：未配置启动命令时不消耗预算', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-nocmd-'));
+  const { bot } = makeTestBot(dir);
+  await bot.ensureBackend({
+    enabled: true, autoStart: true, backend: 'lagrange',
+    wsUrl: 'ws://127.0.0.1:1', maxAutoStarts: 3,
+  });
+  assert.equal(bot.spawnAttempts, 0);
+  assert.equal(bot.readSpawnBudget().count, 0);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('自动拉起：PID 存活时跳过 spawn（跨插件重启防重）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-skip-'));
+  const { bot } = makeTestBot(dir);
+  writeFileSync(join(dir, 'backend.pid'), String(process.pid));
+  await bot.ensureBackend({
+    enabled: true, autoStart: true, backend: 'lagrange',
+    wsUrl: 'ws://127.0.0.1:1', maxAutoStarts: 3,
+  });
+  assert.equal(bot.spawnAttempts, 0, '已有存活进程时不应拉起');
+  rmSync(dir, { recursive: true, force: true });
 });
