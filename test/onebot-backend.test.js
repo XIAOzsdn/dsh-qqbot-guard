@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime } from '../lib/onebot-backend.js';
+import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime, candidateWsUrls, parseLagrangeConfig } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
 import { BotManager } from '../lib/bot.js';
 
@@ -66,6 +66,42 @@ test('firstCommandToken：去掉引号只取第一个 token', () => {
   assert.equal(firstCommandToken(''), '');
 });
 
+test('candidateWsUrls：本机 Lagrange 自动补 8080/8081 候选，远程地址不乱加', () => {
+  const local = candidateWsUrls({ backend: 'lagrange', wsUrlByBackend: { lagrange: 'ws://127.0.0.1:8081' } });
+  assert.equal(local[0], 'ws://127.0.0.1:8081', '用户填的地址排第一');
+  assert.ok(local.includes('ws://127.0.0.1:8080'), '应补上 Lagrange 默认端口 8080');
+  const remote = candidateWsUrls({ backend: 'lagrange', wsUrlByBackend: { lagrange: 'ws://10.0.0.9:9000' } });
+  assert.deepEqual(remote, ['ws://10.0.0.9:9000'], '远程地址只保留用户填的');
+  assert.deepEqual(candidateWsUrls({ backend: 'napcat', wsUrlByBackend: { napcat: 'ws://127.0.0.1:3001' } }),
+    ['ws://127.0.0.1:3001', 'ws://127.0.0.1:3000']);
+});
+
+test('parseLagrangeConfig：兼容 WebSocket 对象与 Servers 数组两种布局', () => {
+  const modern = parseLagrangeConfig(JSON.stringify({
+    Account: { Uin: 123456, AutoReconnect: false },
+    WebSocket: { Enabled: true, Host: '0.0.0.0', Port: 8080, Token: 'tk' },
+    QrCode: { Console: false },
+  }));
+  assert.equal(modern.port, 8080);
+  assert.equal(modern.token, 'tk');
+  assert.equal(modern.autoReconnect, false);
+  assert.equal(modern.qrConsole, false);
+  assert.equal(modern.wsEnabled, true);
+
+  const legacy = parseLagrangeConfig({
+    Servers: [{ Host: '0.0.0.0', Port: 9000, EnableWebSocket: true, Token: 'old' }],
+    Account: { AutoReconnect: true },
+  });
+  assert.equal(legacy.port, 9000);
+  assert.equal(legacy.token, 'old');
+  assert.equal(legacy.autoReconnect, true);
+
+  // WS 被显式关闭时能识别出来
+  const off = parseLagrangeConfig({ WebSocket: { Enabled: false, Port: 8080 } });
+  assert.equal(off.wsEnabled, false);
+  assert.equal(parseLagrangeConfig('not json'), null);
+});
+
 test('sniffImageMime：按文件头识别图片类型，非图片返回空串', () => {
   assert.equal(sniffImageMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])), 'image/png');
   assert.equal(sniffImageMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
@@ -114,7 +150,7 @@ test('协议端预设：默认 Lagrange，未知 id 回退 Lagrange', () => {
 
 test('resolveBackendConfig：用户填写优先，留空用预设', () => {
   const lagrange = resolveBackendConfig({ backend: 'lagrange', wsUrl: '' });
-  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8081');
+  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8080');
   const napcat = resolveBackendConfig({ backend: 'napcat', wsUrl: '' });
   assert.equal(napcat.wsUrl, 'ws://127.0.0.1:3001');
   assert.equal(napcat.webuiUrl, 'http://127.0.0.1:6099');
@@ -125,6 +161,7 @@ test('resolveBackendConfig：用户填写优先，留空用预设', () => {
 
 test('老配置按端口推断协议端（避免 NapCat 被误判成默认 Lagrange）', () => {
   assert.equal(inferBackendId(undefined, 'ws://127.0.0.1:3001', 'lagrange'), 'napcat');
+  assert.equal(inferBackendId('', 'ws://127.0.0.1:8080', 'lagrange'), 'lagrange');
   assert.equal(inferBackendId('', 'ws://127.0.0.1:8081/onebot', 'lagrange'), 'lagrange');
   assert.equal(inferBackendId('', 'ws://127.0.0.1:6700', 'lagrange'), 'gocqhttp');
   assert.equal(inferBackendId('', '', 'lagrange'), 'lagrange');
@@ -168,7 +205,7 @@ test('协议端隔离：选 Lagrange 不会沿用 NapCat 的地址和启动命�
     wsUrl: 'ws://127.0.0.1:3001',
     startCommand: 'C:\\napcat\\napcat.bat -q 123',
   });
-  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8081');
+  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8080');
   assert.equal(lagrange.startCommand, '');
 
   const napcat = resolveBackendConfig({
@@ -185,6 +222,46 @@ test('协议端隔离：选 Lagrange 不会沿用 NapCat 的地址和启动命�
   assert.equal(mapped.wsUrl, 'ws://127.0.0.1:6701');
   assert.equal(mapped.startCommand, 'C:\\gocq\\gocqhttp.exe');
 });
+test('resolveLiveBackend：能直接识别已在运行的本机协议端地址', async () => {
+  const server = createServer(() => {});
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-live-'));
+  try {
+    const { bot } = makeTestBot(dir);
+    const cfg = {
+      backend: 'lagrange', enabled: true,
+      wsUrlByBackend: { lagrange: `ws://127.0.0.1:${port}` },
+      wsUrl: `ws://127.0.0.1:${port}`,
+      startCommandByBackend: { lagrange: '' }, startCommand: '',
+    };
+    const resolved = await bot.resolveLiveBackend(cfg);
+    assert.equal(resolved.wsUrl, `ws://127.0.0.1:${port}`);
+    assert.equal(resolved.switched, false);
+    assert.equal(await bot.anyBackendListening(cfg), `ws://127.0.0.1:${port}`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('tickHealth：协议端尚未连上时不刷「登录态异常」审计（等重连循环即可）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-health-'));
+  try {
+    const audits = [];
+    const { bot } = makeTestBot(dir, audits);
+    bot.store.settings.napcat.keepAlive = true;
+    bot.store.settings.napcat.enabled = true;
+    bot.store.settings.napcat.autoStart = false;
+    bot.healthFails = 99;
+    await bot.tickHealth();
+    assert.equal(audits.length, 0, '未连接时不应写 TRANSPORT_UNHEALTHY 假告警');
+    assert.equal(bot.healthFails, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function makeTestBot(dir, audits = []) {
   const store = {
     dir,

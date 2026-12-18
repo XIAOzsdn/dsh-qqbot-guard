@@ -3,7 +3,7 @@
 > 只做群管理：违规防护、入群审批、入群欢迎、入群答题、观察期、公告发布与管理。  
 > 默认不聊天；可选的「普通用户 AI 通道」只在非信任成员 @机器人 时提供受控的轻量闲聊，管理操作一律拦截。
 
-- 当前版本：**v1.7.11**
+- 当前版本：**v1.7.12**
 - 更新记录：**[CHANGELOG.md](./CHANGELOG.md)**
 - 指令集与普通用户边界：**[COMMANDS.md](./COMMANDS.md)**
 - 本仓库默认分支：**`main`**
@@ -23,7 +23,7 @@
 | 上游原版分支 | `main`（本次重写基于上传包 `dsh-qqbot-main.zip` 的源码） |
 | 本仓库 | [https://github.com/XIAOzsdn/dsh-qqbot-guard](https://github.com/XIAOzsdn/dsh-qqbot-guard) |
 | 本仓库默认分支 | `main` |
-| 本版标签 | `v1.7.11` |
+| 本版标签 | `v1.7.12` |
 | 关系 | 保留原版核心群管理能力，移除原版的 AI 会话/表情包/语音模块，改为可选、可关停的 AI 辅助，并对架构、面板、依赖和资源占用做重写 |
 
 ### 与上游同步
@@ -431,7 +431,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 
 | 类型 | 登录持久性 | 是否需 QQ 客户端 | 默认地址 | 说明 |
 |---|---|---|---|---|
-| **Lagrange.OneBot（默认）** | 高：本地 `keystore.json`，掉线自动复用缓存重登 | 否 | `ws://127.0.0.1:8081` | 纯协议实现，长期挂机最省心；需配置签名服务器 |
+| **Lagrange.OneBot（默认）** | 高：本地 `keystore.json`，掉线自动复用缓存重登 | 否 | `ws://127.0.0.1:8080` | 纯协议实现，长期挂机最省心；需配置签名服务器（旧配置/改过端口常见 8081，插件会自动探测） |
 | NapCat | 中：需 `quickLogin` 缓存才能免扫码 | 否（Shell 无头版） | `ws://127.0.0.1:3001` | 功能全，但缓存失效后要重新登录 QQ |
 | LLOneBot | 中：跟随 QQ 客户端登录态 | 是 | `ws://127.0.0.1:3001` | QQ 退出/更新后需重新登录 |
 | go-cqhttp | — | 否 | `ws://127.0.0.1:6700` | 老牌实现，已停止维护 |
@@ -444,7 +444,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
   "napcat": {
     "enabled": true,
     "backend": "lagrange",                // lagrange | napcat | llonebot | gocqhttp | custom
-    "wsUrl": "ws://127.0.0.1:8081",       // 留空则按协议端类型套用默认端口
+    "wsUrl": "ws://127.0.0.1:8080",       // 留空则按协议端类型套用默认端口；填错时插件会自动尝试该协议端常见端口
     "token": "",                           // 协议端设了 access_token 才填
     "keepAlive": true,                     // 保活巡检：假死/掉线自动处理
     "autoRelogin": true,                   // NapCat/LLOneBot 掉线后用 WebUI 快速登录静默重登
@@ -466,7 +466,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 >
 > **协议端没开也能用**：打开「协议端自动启动」并填「协议端启动命令」——WS 探测不通时插件会自己执行该命令拉起协议端，再连接。
 >
-> ⚠️ **v1.7.5 起加了防重复拉起**：插件会记录自己拉起的进程句柄与 PID 文件，进程还活着就绝不重复拉起；自动拉起次数按**自然日**限制为 `napcat.maxAutoStarts`（默认 **5 次/天**，设 0 表示完全禁止），当天超限后不再拉起。每个协议端各有独立的地址与启动命令（`wsUrlByBackend` / `startCommandByBackend`），**选 Lagrange 就只连 8081，绝不会去执行 NapCat 的命令**。若你之前已经堆积了大量 `napcat.node` 进程，先执行：
+> ⚠️ **v1.7.5 起加了防重复拉起**：插件会记录自己拉起的进程句柄与 PID 文件，进程还活着就绝不重复拉起；自动拉起次数按**自然日**限制为 `napcat.maxAutoStarts`（默认 **5 次/天**，设 0 表示完全禁止），当天超限后不再拉起。每个协议端各有独立的地址与启动命令（`wsUrlByBackend` / `startCommandByBackend`），**选 Lagrange 就只连 Lagrange 的端口，绝不会去执行 NapCat 的命令**。若你之前已经堆积了大量 `napcat.node` 进程，先执行：
 >
 > ```powershell
 > Get-Process napcat.node -ErrorAction SilentlyContinue | Stop-Process -Force

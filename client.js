@@ -2094,7 +2094,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'qqg-card' },
           h('h4', null, '协议端连接（OneBot v11）', h('span', { className: 'qqg-sub' }, '收发消息、群成员花名册、群公告都走这里')),
           h('p', { className: 'qqg-hint' }, '插件以普通 QQ 账号身份工作：消息收发、@、禁言、踢人、全员禁言、真·群公告、入群审批全部通过协议端（NapCat / LLOneBot 的 OneBot v11 WebSocket）完成，不需要 QQ 客户端。'),
-          h('p', { className: 'qqg-hint' }, '默认使用 Lagrange.OneBot（ws://127.0.0.1:8081）：纯协议端，登录凭据保存在本地 keystore，掉线后自动复用缓存重登，不需要开 QQ 客户端。换 NapCat / LLOneBot 时把「协议端类型」切过去即可，地址留空会自动套用该协议端的默认端口。'),
+          h('p', { className: 'qqg-hint' }, '默认使用 Lagrange.OneBot（默认 ws://127.0.0.1:8080）：纯协议端，登录凭据保存在本地 keystore，掉线后自动复用缓存重登，不需要开 QQ 客户端。面板填的地址连不上时，插件会自动尝试该协议端的常见端口（Lagrange 8080/8081、NapCat 3001/3000、go-cqhttp 6700），不用手动改端口。'),
           h('div', { className: 'qqg-row' },
             h(Check, { checked: !!napcatCfg.enabled, label: '启用成员目录', onChange: function (v) { set('napcat.enabled', v); } }),
             h(Check, { checked: napcatCfg.autoDetect !== false, label: '连不上时自动探测地址', onChange: function (v) { set('napcat.autoDetect', v); } }),
@@ -2109,7 +2109,7 @@ window.__ModuleLoader__.load({
               h(Select, {
                 value: napcatCfg.backend || 'lagrange',
                 onChange: function (v) {
-                  var preset = ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700', custom: '' })[v] || '';
+                  var preset = ({ lagrange: 'ws://127.0.0.1:8080', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700', custom: '' })[v] || '';
                   var url = (napcatCfg.wsUrlByBackend || {})[v] || preset;
                   var cmd = (napcatCfg.startCommandByBackend || {})[v] || '';
                   set('napcat.backend', v);
@@ -2133,9 +2133,9 @@ window.__ModuleLoader__.load({
                   var mapped = (napcatCfg.wsUrlByBackend || {})[b];
                   if (mapped) return mapped;
                   if (b === 'custom') return napcatCfg.wsUrl || '';
-                  return ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' })[b] || '';
+                  return ({ lagrange: 'ws://127.0.0.1:8080', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' })[b] || '';
                 })(),
-                placeholder: 'ws://127.0.0.1:8081',
+                placeholder: 'ws://127.0.0.1:8080',
                 onChange: function (v) {
                   set('napcat.wsUrl', v);
                   set('napcat.wsUrlByBackend.' + (napcatCfg.backend || 'lagrange'), v);
@@ -2193,7 +2193,10 @@ window.__ModuleLoader__.load({
               '进程：' + (backendDiag.childAlive
                 ? '运行中（pid ' + backendDiag.childPid + '）'
                 : (backendDiag.pidFile ? '运行中（pid ' + backendDiag.pidFile + '，来自 PID 文件）' : '未运行'))
-              + ' · 端口：' + (backendDiag.portOpen ? '已监听' : '未监听')
+              + ' · 端口：' + (backendDiag.portOpen ? ('已监听' + (backendDiag.openUrl ? '（' + backendDiag.openUrl + '）' : '')) : '未监听')
+              + ' · 连接：' + (backendDiag.wsConnected
+                ? ('已连上' + (backendDiag.wsUrlActive ? '（' + backendDiag.wsUrlActive + '）' : ''))
+                : (backendDiag.connectError ? ('未连上（' + backendDiag.connectError + '）') : '未连上'))
               + ' · 自动启动：' + (backendDiag.autoStart ? '已开启' : '未开启')
               + ' · 今日已拉起：' + ((backendDiag.budget && backendDiag.budget.count) || 0) + '/' + ((backendDiag.budget && backendDiag.budget.max) || 0) + ' 次'),
             backendDiag.reason
@@ -2202,11 +2205,14 @@ window.__ModuleLoader__.load({
             (backendDiag.lastError && backendDiag.lastError !== backendDiag.reason)
               ? h('div', { style: { color: '#b02020', marginTop: 4 } }, '上次结果：' + backendDiag.lastError)
               : null,
+            (backendDiag.warnings || []).length
+              ? h('div', { style: { color: '#b45309', marginTop: 4 } }, '配置提醒：' + backendDiag.warnings.join('；'))
+              : null,
             backendDiag.tail
               ? h('pre', { className: 'qqg-mono', style: { whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto', marginTop: 6 } }, backendDiag.tail)
               : null)
             : null,
-          h('p', { className: 'qqg-hint' }, '地址模板：Lagrange.OneBot 默认 ws://127.0.0.1:8081；NapCat / LLOneBot 默认 ws://127.0.0.1:3001；go-cqhttp 默认 ws://127.0.0.1:6700。端口与 token 在协议端自己的配置里；没开鉴权时 token 留空。'),
+          h('p', { className: 'qqg-hint' }, '地址模板：Lagrange.OneBot 默认 ws://127.0.0.1:8080（旧版/改过的可能是 8081，插件会自动探测）；NapCat / LLOneBot 默认 ws://127.0.0.1:3001；go-cqhttp 默认 ws://127.0.0.1:6700。端口与 token 在协议端自己的配置里；没开鉴权时 token 留空。'),
           h(Field, { label: '手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）', wide: true },
             h(TextArea, {
               value: listToLines(Object.keys(napcatCfg.groupMap || {}).map(function (gid) { return gid + ' = ' + napcatCfg.groupMap[gid]; })),
