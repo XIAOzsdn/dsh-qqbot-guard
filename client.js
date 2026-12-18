@@ -132,7 +132,7 @@ window.__ModuleLoader__.load({
 
     function napcatNote(napcat, total) {
       var parts = ['共 ' + (Number(total) || 0) + ' 人'];
-      if (!napcat) parts.push('NapCat 成员目录未接入：只能看到机器人见过的成员');
+      if (!napcat) parts.push('协议端未接入：只能看到 QQ 账号见过的成员');
       else if (!napcat.enabled) parts.push('NapCat 成员目录未启用：可在设置里开启完整花名册');
       else if (napcat.lastError) parts.push('NapCat 同步异常：' + napcat.lastError);
       else if (!napcat.connected && !napcat.directoryMembers) parts.push('NapCat 未连接：请确认协议端已启动');
@@ -647,7 +647,7 @@ window.__ModuleLoader__.load({
           h(Check, { checked: draft.fuzzy.enabled, label: '模糊变体匹配', onChange: function (v) { set('fuzzy.enabled', v); } }),
           h(Check, { checked: draft.media.detectImages, label: '检测图片广告', onChange: function (v) { set('media.detectImages', v); } }),
           h(Check, { checked: draft.media.detectCards, label: '检测卡片/名片', onChange: function (v) { set('media.detectCards', v); } }),
-          h('div', { className: 'qqg-note' }, '提示：需要在 QQ 开放平台为机器人开通「群聊全量消息」权限并设为群管理员，否则只能看到 @ 机器人的消息，无法覆盖全部群聊。'),
+          h('div', { className: 'qqg-note' }, '提示：QQ 账号需要是本群管理员/群主，否则只能看到 @ 自己的消息，无法覆盖全部群聊。'),
           h('div', { className: 'qqg-row' },
             h(Field, { label: '命中后的动作' }, h(Select, { value: draft.action, onChange: function (v) { set('action', v); }, options: ACTION_OPTIONS })),
             h(Field, { label: '禁言时长（秒）' }, h(NumberInput, { value: draft.muteSeconds, min: 1, max: 2592000, onChange: function (v) { set('muteSeconds', v); } })),
@@ -758,7 +758,7 @@ window.__ModuleLoader__.load({
           },
         }),
         h('div', { className: 'qqg-hint', style: { marginTop: 6 } },
-          '搜不到时，让该成员先在群里发一句话，机器人才能看到。'));
+          '搜不到时，让该成员先在群里发一句话，QQ 账号才能看到。'));
     }
 
     function JoinTab(props) {
@@ -920,7 +920,7 @@ window.__ModuleLoader__.load({
               },
             }))),
         h('div', { className: 'qqg-card' },
-          h('h4', null, '普通用户 AI 通道', h('span', { className: 'qqg-sub' }, '非信任成员 @机器人 时的轻量闲聊')),
+          h('h4', null, '普通用户 AI 通道', h('span', { className: 'qqg-sub' }, '非信任成员 @QQ 账号 时的轻量闲聊')),
           h(Check, { checked: guestDraft.enabled, label: '启用普通用户通道', onChange: function (v) { setGuest('enabled', v); } }),
           h(Check, { checked: guestDraft.aiEnabled, label: '调用 AI 回复（关闭则只回提示）', onChange: function (v) { setGuest('aiEnabled', v); } }),
           h('div', { className: 'qqg-row' },
@@ -1005,7 +1005,7 @@ window.__ModuleLoader__.load({
       return h('div', null,
         h('div', { className: 'qqg-card' },
           h('h4', null, '新建公告'),
-          h('div', { className: 'qqg-note' }, '协议端在线且机器人为群管理员/群主时，公告可发成 QQ 原生群公告；否则以机器人消息发送到目标群。'),
+          h('div', { className: 'qqg-note' }, '协议端在线且 QQ 账号为群管理员/群主时，公告可发成 QQ 原生群公告；否则以机器人消息发送到目标群。'),
           h('div', { className: 'qqg-row' },
             h(Field, { label: '标题（可选）' }, h(TextInput, { value: form.title, onChange: function (v) { setForm(Object.assign({}, form, { title: v })); } })),
             h(Field, { label: '定时发布（留空为草稿）' },
@@ -1030,7 +1030,7 @@ window.__ModuleLoader__.load({
                   }),
                   (g.name || '(未命名群)') + ' · ' + g.gid);
               }))
-              : h('div', { className: 'qqg-sub' }, '还没有群。先在「群与成员」里添加，或等机器人收到群事件后自动登记。')),
+              : h('div', { className: 'qqg-sub' }, '还没有群。先在「群与成员」里添加，或等 QQ 账号收到群事件后自动登记。')),
           h('div', { className: 'qqg-row' },
             h(Check, { checked: form.publishNow, label: '创建后立即发布', onChange: function (v) { setForm(Object.assign({}, form, { publishNow: v })); } }),
             h('div', { className: 'qqg-spacer' }),
@@ -1291,7 +1291,7 @@ window.__ModuleLoader__.load({
                   h('td', null, fmtTime(g.lastSeenAt)),
                   h('td', null, h(Btn, { variant: 'danger', disabled: !!busy, onClick: function () { removeGroup(g); } }, '移除登记')));
               }))))
-            : h(Empty, { text: '还没有群。机器人收到群事件后会自动登记；也可以手动添加群号。' })),
+            : h(Empty, { text: '还没有群。QQ 账号收到群事件后会自动登记；也可以手动添加群号。' })),
         h('div', { className: 'qqg-card' },
           h('h4', null, '按群覆盖设置', h('span', { className: 'qqg-sub' }, '留空 = 继承全局')),
           h(Field, { label: '选择群' },
@@ -1625,6 +1625,15 @@ window.__ModuleLoader__.load({
       }
 
       var webui = (info && info.webui) || null;
+
+      // 纯协议端（Lagrange / go-cqhttp 等）没有 WebUI 扫码接口：只提示，不报错
+      if (info && info.supported === false) {
+        return h('div', { className: 'qqg-card' },
+          h('h4', null, 'QQ 账号登录', h('span', { className: 'qqg-sub' }, (info.backendLabel || '当前协议端') + ' · 由协议端自行登录')),
+          h('div', { className: 'qqg-note' }, info.hint || '当前协议端不支持插件扫码登录，请在该协议端自带的控制台完成 QQ 登录。'),
+          h('div', { className: 'qqg-hint', style: { marginTop: 8 } },
+            '插件只负责连接 WebSocket；登录态由协议端自己保存，掉线后会自动重连，无需每次重新扫码。'));
+      }
       var account = (info && info.account) || {};
       var quick = (info && info.quick) || [];
       var loggedIn = !!(webui && webui.isLogin);
@@ -1687,11 +1696,11 @@ window.__ModuleLoader__.load({
         loggedIn
           ? h('div', { className: 'qqg-hint', style: { marginTop: 8 } },
             '已用普通 QQ 账号在线：收发消息、群管理、（充值时）浏览器自动化都用这个账号，不需要 QQ 客户端。',
-            '换号请在协议端退出后重新扫码，或直接改下面的启动命令用别的号启动。')
+            '换号请在协议端控制台退出后重新扫码，或改启动命令用别的账号启动。')
           : null,
         err ? h('div', { className: 'qqg-note', style: { color: '#b02020' } }, err) : null,
         h('div', { className: 'qqg-row', style: { marginTop: 10 } },
-          h(Field, { label: '协议端 WebUI 地址', hint: 'NapCat 默认 http://127.0.0.1:6099' },
+          h(Field, { label: '协议端 WebUI 地址', hint: '协议端 WebUI 默认 http://127.0.0.1:6099' },
             h(TextInput, { value: cfg.webuiUrl || '', placeholder: 'http://127.0.0.1:6099', onChange: function (v) { props.set('napcat.webuiUrl', v); } })),
           h(Field, { label: 'WebUI 令牌（可留空）', hint: '留空则按启动命令自动读 webui.json 的 token' },
             h(TextInput, {
@@ -1812,7 +1821,7 @@ window.__ModuleLoader__.load({
           setAiKey('');
           setNapToken('');
           setWebuiToken('');
-          if (pendingVerify) props.notify('已保存；通知对象暂未校验（机器人未连接或无台账记录）');
+          if (pendingVerify) props.notify('已保存；通知对象暂未校验（QQ 账号未连接或无台账记录）');
         }
       }
 
@@ -2006,7 +2015,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'qqg-row', style: { marginTop: 2 } },
             h(Btn, { onClick: function () { void verifyNotify(false); } }, '验证通知对象'),
             verifyText ? h('span', { className: 'qqg-pill', 'data-t': verifyTone }, verifyText) : null),
-          h('p', { className: 'qqg-hint' }, '通知对象 @ 的是真实 QQ 号（协议端登录的群管理权限）。只填昵称时按昵称唯一匹配：群内该昵称唯一就 @ 他；有同名成员则需要补 QQ 号或从上面列表选人。@ 仅在普通管理员修改机器人级设置时生效。')),
+          h('p', { className: 'qqg-hint' }, '通知对象 @ 的是真实 QQ 号（协议端登录的群管理权限）。只填昵称时按昵称唯一匹配：群内该昵称唯一就 @ 他；有同名成员则需要补 QQ 号或从上面列表选人。@ 仅在普通管理员修改账号级设置时生效。')),
         h('div', { className: 'qqg-card' },
           h('h4', null, '协议端连接（OneBot v11）', h('span', { className: 'qqg-sub' }, '收发消息、群成员花名册、群公告都走这里')),
           h('p', { className: 'qqg-hint' }, '插件以普通 QQ 账号身份工作：消息收发、@、禁言、踢人、全员禁言、真·群公告、入群审批全部通过协议端（NapCat / LLOneBot 的 OneBot v11 WebSocket）完成，不需要 QQ 客户端。'),
@@ -2113,7 +2122,7 @@ window.__ModuleLoader__.load({
             h(Check, { checked: draft.commands.enabled, label: '启用指令', onChange: function (v) { set('commands.enabled', v); } }),
             h(Check, {
               checked: draft.commands.naturalEnabled,
-              label: '允许受信任成员 @机器人 用自然语言下指令',
+              label: '允许受信任成员 @QQ 账号 用自然语言下指令',
               onChange: function (v) { set('commands.naturalEnabled', v); },
             }),
             h(Field, { label: '免@续聊（秒）' },

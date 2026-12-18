@@ -132,7 +132,7 @@ function isBasicPatchClient(patch, prefix = '') {
 function statusInfo(status) {
   if (!status) return { cls: 'off', text: '未初始化' };
   if (!status.configured) return { cls: 'off', text: '未配置凭据' };
-  if (status.state === 'online') return { cls: 'ok', text: '机器人在线' };
+  if (status.state === 'online') return { cls: 'ok', text: 'QQ 账号在线' };
   if (status.state === 'connecting') return { cls: 'warn', text: '连接中' };
   if (status.state === 'error') return { cls: 'bad', text: '连接失败' };
   return { cls: 'off', text: '已断开' };
@@ -413,7 +413,7 @@ async function savePatch(patch) {
     for (let i = 1; i <= 3; i++) {
       const ok = await modal(
         `第 ${i}/3 次确认`,
-        `你正在以普通管理员身份修改机器人级别的设置，保存后会通知所有已加入的群；如果配置了通知对象，会在群里 @ 该成员。\n\n变更内容：\n${summary}`,
+        `你正在以普通管理员身份修改账号级别的设置，保存后会通知所有已加入的群；如果配置了通知对象，会在群里 @ 该成员。\n\n变更内容：\n${summary}`,
         i === 3 ? '确认保存' : '继续确认',
       );
       if (!ok) return;
@@ -562,7 +562,7 @@ function renderOverview(el) {
     </div>
     <div class="grid cols-2" style="margin-top:14px">
       <div class="card">
-        <h3>机器人状态 <span class="sub">${esc(b.version)}</span></h3>
+        <h3>QQ 账号状态 <span class="sub">${esc(b.version)}</span></h3>
         <dl class="kv">
           <dt>连接</dt><dd><span class="pill ${s.cls === 'ok' ? 'ok' : s.cls === 'bad' ? 'bad' : ''}">${esc(s.text)}</span></dd>
           <dt>QQ 账号</dt><dd class="mono">${esc(account)}</dd>
@@ -678,11 +678,11 @@ function renderModeration(el) {
 
     <div class="row" style="margin-top:14px">
       <button id="m-save" class="btn primary">保存违规防护设置</button>
-      <span class="hint">普通管理员修改机器人设置需三次确认。</span>
+      <span class="hint">普通管理员修改账号级设置需三次确认。</span>
     </div>
 
     <div class="card">
-      <h3>普通用户 AI 通道 <span class="sub">非信任成员 @机器人 时的轻量闲聊</span></h3>
+      <h3>普通用户 AI 通道 <span class="sub">非信任成员 @QQ 账号 时的轻量闲聊</span></h3>
       <div class="row">
         <label class="check"><input id="g-enabled" type="checkbox" ${state.draft.guest.enabled ? 'checked' : ''}>启用普通用户通道</label>
         <label class="check"><input id="g-ai" type="checkbox" ${state.draft.guest.aiEnabled ? 'checked' : ''}>调用 AI 回复（关闭则只回提示）</label>
@@ -837,7 +837,7 @@ function renderJoin(el) {
 
     <div class="row" style="margin-top:14px">
       <button id="j-save" class="btn primary">保存入群设置</button>
-      <span class="hint">普通管理员修改机器人设置需三次确认。</span>
+      <span class="hint">普通管理员修改账号级设置需三次确认。</span>
     </div>`;
 
   $('j-save').addEventListener('click', () => {
@@ -891,7 +891,7 @@ function renderAnnouncements(el) {
           </select>
         </label>
       </div>
-      ${napcatOn ? '<p class="hint">已启用 NapCat：发布方式可选手“真·群公告”，会显示在群公告栏（需机器人是群管理员/群主）。</p>' : '<p class="hint">当前未启用 NapCat：真·群公告不可用，将回落到普通消息。可在 设置 → NapCat 成员目录 里启用。</p>'}
+      ${napcatOn ? '<p class="hint">已启用协议端：发布方式可选「真·群公告」，会显示在群公告栏（需 QQ 账号是群管理员/群主）。</p>' : '<p class="hint">当前未启用协议端：真·群公告不可用，将回落到普通消息。可在「设置 → 协议端连接」里启用。</p>'}
       <div class="field"><span>目标群</span>
         <div class="row" id="a-targets">
           ${groups.map((g) => `<label class="check"><input type="checkbox" value="${esc(g.gid)}">${esc(g.name || g.gid)}</label>`).join('') || '<span class="hint">还没有群</span>'}
@@ -900,7 +900,7 @@ function renderAnnouncements(el) {
       <button id="a-create" class="btn primary">保存公告</button>
     </div>
     <div class="card" id="notice-manager">
-      <h3>真·群公告管理 <span class="sub">拉取 / 删除群公告（需 NapCat 且机器人是群管理员）</span></h3>
+      <h3>真·群公告管理 <span class="sub">拉取 / 删除群公告（需协议端且 QQ 账号是群管理员）</span></h3>
       <div class="row">
         <select id="n-gid">
           <option value="">选择群…</option>
@@ -1064,7 +1064,7 @@ function renderGroups(el) {
           <div class="item"><div class="main"><div class="title">${esc(g.name || '未命名群')}</div>
           <div class="meta mono">${esc(g.gid)}</div></div>
           ${ro ? '' : `<button class="btn danger" data-del-group="${esc(g.gid)}">移除登记</button>`}</div>
-        `).join('') || '<div class="empty">还没有群，机器人被拉进群并收到消息后会自动登记</div>'}
+        `).join('') || '<div class="empty">还没有群，QQ 账号被拉进群并收到消息后会自动登记</div>'}
       </div>
       ${ro ? '' : `<div class="row" style="margin-top:10px">
         <input id="g-gid" class="grow" placeholder="群号">
@@ -1165,7 +1165,7 @@ function renderGroups(el) {
     if (!hint) return;
     const parts = [`共 ${total} 人`];
     if (!napcat) {
-      parts.push('NapCat 成员目录未接入：只能看到机器人见过的成员');
+      parts.push('协议端未接入：只能看到 QQ 账号见过的成员');
     } else if (!napcat.enabled) {
       parts.push('NapCat 成员目录未启用：可在设置里开启完整花名册');
     } else if (napcat.lastError) {
@@ -1568,7 +1568,7 @@ function renderSettings(el) {
         <button id="s-notify-check" class="btn">验证通知对象</button>
         <span id="s-notify-result" class="hint"></span>
       </div>
-      <p class="hint">QQ 官方 Bot API 只提供成员 QQ 号，不提供 QQ 号，所以无法按 QQ 号 @ 人（开启 NapCat 成员目录后，成员列表会额外显示 QQ 号，但通知仍按 openid/昵称匹配）。留空 openid 时按昵称匹配：群内该昵称唯一就 @ 他；有同名成员则需要补 openid 或从上面列表选人。@ 仅在普通管理员修改机器人级设置时生效。</p>
+      <p class="hint">QQ 协议端能提供成员 QQ 号，可直接按 QQ 号 @ 人（开启协议端成员目录后，成员列表会额外显示 QQ 号，但通知仍按 openid/昵称匹配）。留空 openid 时按昵称匹配：群内该昵称唯一就 @ 他；有同名成员则需要补 openid 或从上面列表选人。@ 仅在普通管理员修改机器人级设置时生效。</p>
     </div>
 
     <div class="card">
@@ -1585,7 +1585,7 @@ function renderSettings(el) {
       <h3>群内管理员指令</h3>
       <div class="row">
         <label class="check"><input id="s-cmd" type="checkbox" ${s.commands.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用指令</label>
-        <label class="check"><input id="s-natural" type="checkbox" ${s.commands.naturalEnabled ? 'checked' : ''} ${disabledAttr(ro)}>允许受信任成员 @机器人 用自然语言下指令</label>
+        <label class="check"><input id="s-natural" type="checkbox" ${s.commands.naturalEnabled ? 'checked' : ''} ${disabledAttr(ro)}>允许受信任成员 @QQ 账号 用自然语言下指令</label>
         <label class="field"><span>免@续聊（秒）</span><input id="s-follow-up" type="number" min="0" max="600" value="${s.commands.followUpSec}" style="width:90px" ${disabledAttr(ro)}></label>
         <label class="field"><span>重启二次确认（秒）</span><input id="s-restart-confirm" type="number" min="0" max="300" value="${s.commands.restartConfirmSec}" style="width:90px" ${disabledAttr(ro)}></label>
         <label class="field"><span>前缀</span><input id="s-cmd-prefix" value="${esc(s.commands.prefix)}" style="width:80px" ${disabledAttr(ro)}></label>
@@ -1695,7 +1695,7 @@ function renderSettings(el) {
     <div class="card">
       <h3>安全</h3>
       <dl class="kv">
-        <dt>当前角色</dt><dd>${admin() ? '最高管理员（全部权限）' : '普通管理员（可改设置，机器人级修改需三次确认）'}</dd>
+        <dt>当前角色</dt><dd>${admin() ? '最高管理员（全部权限）' : '普通管理员（可改设置，账号级修改需三次确认）'}</dd>
         <dt>面板密码</dt><dd>${state.security?.initialized ? '已设置，可在下方修改' : '尚未设置'}</dd>
       </dl>
       ${admin() ? `
@@ -2069,7 +2069,7 @@ function renderSettings(el) {
     }
     s.natural.keywords = natKeywords;
     await savePatch(sectionPatch(['language', 'autoConnect', 'watchJoinRequests', 'panel', 'commands', 'natural', 'ai', 'napcat']));
-    if (pendingVerify) toast('已保存；通知对象暂未校验（机器人未连接或无台账记录）', false);
+    if (pendingVerify) toast('已保存；通知对象暂未校验（QQ 账号未连接或无台账记录）', false);
   });
 
   if (admin()) {
@@ -2107,7 +2107,7 @@ function renderSettings(el) {
           return toast('文件不是合法 JSON', true);
         }
         for (let i = 1; i <= 3; i++) {
-          const ok = await modal(`导入确认 ${i}/3`, '导入会覆盖当前设置、公告和黑名单，并重启机器人。请确认文件来源可信。', i === 3 ? '确认导入' : '继续');
+          const ok = await modal(`导入确认 ${i}/3`, '导入会覆盖当前设置、公告和黑名单，并重启 QQ 账号连接。请确认文件来源可信。', i === 3 ? '确认导入' : '继续');
           if (!ok) return;
         }
         const c = await req('/settings/challenge', { method: 'POST', body: {} });

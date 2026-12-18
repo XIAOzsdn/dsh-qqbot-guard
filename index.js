@@ -690,7 +690,7 @@ function createRuntime(ctx, config, logger) {
           void sendToGroup(
             item.gid,
             `${mention(item.uid)} 支付二维码已发出 3 分钟，暂未检测到到账。是否继续等待？\n`
-            + '请 @机器人 回复「继续」（再等 2 分钟）或「放弃」（立即结束本次充值）。',
+            + '请 @QQ 账号 回复「继续」（再等 2 分钟）或「放弃」（立即结束本次充值）。',
             item.msgId,
           );
         }
@@ -812,7 +812,7 @@ function createRuntime(ctx, config, logger) {
    */
   const broadcast = (lines, info = {}) => {
     const client = runtime.getClient();
-    if (!client) return { queued: false, reason: '机器人未连接' };
+    if (!client) return { queued: false, reason: 'QQ 账号未连接' };
     const groups = Object.keys(store.state.groups).slice(0, LIMITS.notifyMaxGroups);
     if (!groups.length) return { queued: false, reason: '还没有已加入的群' };
     const settings = store.settings;
