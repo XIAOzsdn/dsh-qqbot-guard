@@ -1532,7 +1532,7 @@ function renderSettings(el) {
       </div>
       <div class="grid cols-2" style="margin-top:10px">
         <label class="field"><span>协议端类型</span>
-          <select id="s-napcat-backend" ${disabledAttr(ro)} onchange="var P={lagrange:'ws://127.0.0.1:8081',napcat:'ws://127.0.0.1:3001',llonebot:'ws://127.0.0.1:3001',gocqhttp:'ws://127.0.0.1:6700',custom:''};var u=document.getElementById('s-napcat-url');if(u)u.value=P[this.value]||'';">
+          <select id="s-napcat-backend" ${disabledAttr(ro)} data-cmds="${esc(JSON.stringify(napcat.startCommandByBackend || {}))}" onchange="var P={lagrange:'ws://127.0.0.1:8081',napcat:'ws://127.0.0.1:3001',llonebot:'ws://127.0.0.1:3001',gocqhttp:'ws://127.0.0.1:6700',custom:''};var u=document.getElementById('s-napcat-url');if(u)u.value=P[this.value]||'';var c=document.getElementById('s-napcat-cmd');if(c){try{c.value=(JSON.parse(this.dataset.cmds||'{}')||{})[this.value]||''}catch(e){c.value=''}}">
             <option value="lagrange" ${(napcat.backend || 'lagrange') === 'lagrange' ? 'selected' : ''}>Lagrange.OneBot（纯协议·默认）</option>
             <option value="napcat" ${napcat.backend === 'napcat' ? 'selected' : ''}>NapCat</option>
             <option value="llonebot" ${napcat.backend === 'llonebot' ? 'selected' : ''}>LLOneBot</option>
@@ -1544,6 +1544,16 @@ function renderSettings(el) {
         <label class="field"><span>Token（可留空；留空保持不变）</span><input id="s-napcat-token" type="password" placeholder="${napcat.token ? '已设置，留空不变' : '未设置'}" ${disabledAttr(ro)}></label>
         <label class="field"><span>缓存时长（分钟，0 = 每次重新拉取）</span><input id="s-napcat-ttl" type="number" min="0" max="1440" value="${Math.round((Number(napcat.cacheTtlMs) || 0) / 60000)}" ${disabledAttr(ro)}></label>
         <label class="field"><span>调用超时（毫秒）</span><input id="s-napcat-timeout" type="number" min="1000" max="15000" step="500" value="${Number(napcat.timeoutMs) || 4000}" ${disabledAttr(ro)}></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="check"><input id="s-napcat-autostart" type="checkbox" ${napcat.autoStart ? 'checked' : ''} ${disabledAttr(ro)}>协议端没运行就自动启动</label>
+        <label class="field" style="max-width:200px"><span>每天最多自动启动次数（0 = 不自动）</span><input id="s-napcat-maxstarts" type="number" min="0" max="20" value="${Number(napcat.maxAutoStarts) || 0}" ${disabledAttr(ro)}></label>
+      </div>
+      <label class="field" style="margin-top:8px"><span>启动命令（协议端可执行文件的绝对路径；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(((napcat.startCommandByBackend || {})[napcat.backend || 'lagrange']) || napcat.startCommand || '')}" placeholder="C:\\Lagrange\\Lagrange.OneBot.exe" ${disabledAttr(ro)}></label>
+      <div class="row" style="margin-top:6px">
+        <button id="s-napcat-start" class="btn">立即启动协议端</button>
+        <button id="s-napcat-diag" class="btn">检查协议端状态</button>
+        <span id="s-napcat-diag-result" class="hint"></span>
       </div>
       <p class="hint" style="line-height:1.8">地址模板：NapCat 默认 <span class="mono">ws://127.0.0.1:3001</span>；LLOneBot 默认 <span class="mono">ws://127.0.0.1:3000</span>；OneBot v11 实现默认 <span class="mono">ws://127.0.0.1:6700</span>。端口与 token 在协议端配置的 <span class="mono">onebot11_&lt;登录QQ&gt;.json → websocketServers[].port / token</span> 里；没开鉴权时 token 留空。</p>
       <label class="field" style="margin-top:8px"><span>手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）</span><textarea id="s-napcat-map" placeholder="0123456789ABCDEF0123456789ABCDEF = 123456789&#10;（群名与协议端一致时会自动匹配，通常不用手填）" ${disabledAttr(ro)}>${esc(lines(Object.entries(napcat.groupMap || {}).map(([gid, qq]) => `${gid} = ${qq}`)))}</textarea></label>
@@ -1884,6 +1894,39 @@ function renderSettings(el) {
     toast('NapCat 连接正常');
   });
 
+  /** 协议端体检：直接回答「进程到底起没起、为什么没起」 */
+  async function showBackendDiag() {
+    const out = $('s-napcat-diag-result');
+    if (out) out.textContent = '检查中…';
+    const r = await req('/napcat/backend?probe=1', { method: 'GET' });
+    if (!r.ok) {
+      if (out) out.textContent = r.error?.message || '检查失败';
+      return;
+    }
+    const d = r.data || {};
+    const alive = d.childAlive ? `运行中（pid ${d.childPid}）` : (d.pidFile ? `运行中（pid ${d.pidFile}）` : '未运行');
+    const parts = [
+      `进程：${alive}`,
+      `端口：${d.portOpen ? '已监听' : '未监听'}`,
+      `自动启动：${d.autoStart ? '已开启' : '未开启'}`,
+      `今日已拉起：${(d.budget && d.budget.count) || 0}/${(d.budget && d.budget.max) || 0} 次`,
+    ];
+    if (d.reason) parts.push(`未启动原因：${d.reason}`);
+    if (d.lastError && d.lastError !== d.reason) parts.push(`上次结果：${d.lastError}`);
+    if (out) out.textContent = parts.join(' · ');
+  }
+
+  $('s-napcat-diag')?.addEventListener('click', () => { void showBackendDiag(); });
+
+  $('s-napcat-start')?.addEventListener('click', async () => {
+    const out = $('s-napcat-diag-result');
+    if (out) out.textContent = '正在启动协议端…';
+    const r = await req('/napcat/backend/start', { method: 'POST', body: {} });
+    await showBackendDiag();
+    if (!r.ok) return toast(r.error?.message || '启动失败', true);
+    toast((r.data?.result && r.data.result.message) || '已发出启动指令');
+  });
+
   $('cmd-search').addEventListener('click', async () => {
     const list = await searchMembers($('cmd-q').value, '');
     paintMemberResults($('cmd-results'), list, (m) => {
@@ -1979,7 +2022,11 @@ function renderSettings(el) {
       if (box) box.innerHTML = '<div class="hint">正在从协议端进程读取二维码…</div>';
       const r2 = await req('/napcat/login/console', { method: 'POST', body: {} });
       if (!r2.ok) {
-        if (box) box.innerHTML = '';
+        // 排障信息在信封 meta 里，直接摊在面板上，别只弹个 toast 就消失
+        const tail = (r2.meta && r2.meta.tail) || '';
+        if (box) {
+          box.innerHTML = `<div class="hint" style="color:#b02020;white-space:pre-wrap">${esc(r2.error?.message || '取二维码失败')}${tail ? `\n\n协议端最近输出：\n${esc(tail)}` : ''}</div>`;
+        }
         toast(r2.error?.message || '取二维码失败', true);
         return;
       }
@@ -2070,6 +2117,11 @@ function renderSettings(el) {
     // 每个协议端各存一份，切换时互不覆盖；选谁就只连谁
     s.napcat.wsUrlByBackend = Object.assign({}, s.napcat.wsUrlByBackend || {}, { [activeBackend]: npUrl });
     s.napcat.startCommandByBackend = s.napcat.startCommandByBackend || {};
+    s.napcat.autoStart = $('s-napcat-autostart').checked;
+    s.napcat.maxAutoStarts = Math.max(0, Math.round(Number($('s-napcat-maxstarts').value) || 0));
+    const napcatCmd = $('s-napcat-cmd').value.trim();
+    s.napcat.startCommand = napcatCmd;
+    s.napcat.startCommandByBackend[activeBackend] = napcatCmd;
     const napcatToken = $('s-napcat-token').value;
     if (napcatToken) s.napcat.token = napcatToken;
     s.napcat.webuiUrl = $('s-napcat-webui-url').value.trim();

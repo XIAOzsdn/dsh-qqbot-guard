@@ -1637,7 +1637,8 @@ window.__ModuleLoader__.load({
         setCqBusy('');
         if (!r.ok) {
           var msg = (r.error && r.error.message) || '取二维码失败';
-          var tail = r.error && r.error.extra && r.error.extra.tail;
+          // 排障信息走信封 meta（fail 的 extra 会被合并进 meta，不在 error 里）
+          var tail = (r.meta && r.meta.tail) || '';
           if (tail) msg += '\n\n协议端最近输出：\n' + tail;
           setErr(msg);
           return;
@@ -1786,6 +1787,9 @@ window.__ModuleLoader__.load({
       var napTestState = useState(null);
       var napTest = napTestState[0];
       var setNapTest = napTestState[1];
+      var backendDiagState = useState(null);
+      var backendDiag = backendDiagState[0];
+      var setBackendDiag = backendDiagState[1];
       var aiTestState = useState(null);
       var aiTest = aiTestState[0];
       var setAiTest = aiTestState[1];
@@ -1909,6 +1913,28 @@ window.__ModuleLoader__.load({
           text: '已发现：' + (d.nickname || '未知账号') + '（' + (d.selfId || '-') + '）· ' + (d.wsUrl || '')
             + (d.tokenSet ? '（带 token，已保存）' : '') + '，参数已自动填入',
         });
+      }
+
+      // 协议端体检 + 手动启动：解决「面板说没二维码 / 任务管理器里看不到协议端进程」
+      async function loadBackendDiag() {
+        var r = await api('napcat/backend?probe=1');
+        if (r && r.ok) setBackendDiag(r.data || null);
+        return r;
+      }
+
+      async function runBackendStart() {
+        setBackendDiag(null);
+        setNapTest({ busy: true, text: '正在启动协议端…' });
+        var r = await api('napcat/backend/start', {});
+        var extra = (r && r.meta) || {};
+        if (r && r.ok) {
+          var d = (r.data && r.data.diag) || {};
+          setBackendDiag(d);
+          setNapTest({ text: (r.data && r.data.result && r.data.result.message) || '已发出启动指令' });
+          return;
+        }
+        setBackendDiag(extra.diag || null);
+        setNapTest({ text: (r.error && r.error.message) || '启动失败', bad: true });
       }
 
       async function changePassword() {
@@ -2128,6 +2154,52 @@ window.__ModuleLoader__.load({
                 min: 1000, max: 15000, step: 500,
                 onChange: function (v) { set('napcat.timeoutMs', Number(v) || 4000); },
               }))),
+          h('div', { className: 'qqg-row', style: { marginTop: 10 } },
+            h(Check, {
+              checked: !!napcatCfg.autoStart,
+              label: '协议端没运行就自动启动',
+              onChange: function (v) { set('napcat.autoStart', v); },
+            }),
+            h(Field, { label: '每天最多自动启动次数（0 = 不自动启动）' },
+              h(NumberInput, {
+                value: Number(napcatCfg.maxAutoStarts) || 0,
+                min: 0, max: 20,
+                onChange: function (v) { set('napcat.maxAutoStarts', Math.max(0, Math.round(Number(v) || 0))); },
+              }))),
+          h(Field, { label: '启动命令（协议端可执行文件的绝对路径；留空 = 插件不负责启动）', wide: true },
+            h(TextInput, {
+              value: (function () {
+                var b = napcatCfg.backend || 'lagrange';
+                return (napcatCfg.startCommandByBackend || {})[b] || napcatCfg.startCommand || '';
+              })(),
+              placeholder: 'C:\\Lagrange\\Lagrange.OneBot.exe',
+              onChange: function (v) {
+                var b = napcatCfg.backend || 'lagrange';
+                set('napcat.startCommand', v);
+                set('napcat.startCommandByBackend.' + b, v);
+              },
+            })),
+          h('div', { className: 'qqg-row' },
+            h(Btn, { disabled: !!(napTest && napTest.busy), onClick: function () { void runBackendStart(); } }, '立即启动协议端'),
+            h(Btn, { onClick: function () { void loadBackendDiag(); } }, '检查协议端状态')),
+          backendDiag ? h('div', { className: 'qqg-note' },
+            h('div', null,
+              '进程：' + (backendDiag.childAlive
+                ? '运行中（pid ' + backendDiag.childPid + '）'
+                : (backendDiag.pidFile ? '运行中（pid ' + backendDiag.pidFile + '，来自 PID 文件）' : '未运行'))
+              + ' · 端口：' + (backendDiag.portOpen ? '已监听' : '未监听')
+              + ' · 自动启动：' + (backendDiag.autoStart ? '已开启' : '未开启')
+              + ' · 今日已拉起：' + ((backendDiag.budget && backendDiag.budget.count) || 0) + '/' + ((backendDiag.budget && backendDiag.budget.max) || 0) + ' 次'),
+            backendDiag.reason
+              ? h('div', { style: { color: '#b45309', marginTop: 4 } }, '未启动原因：' + backendDiag.reason)
+              : null,
+            (backendDiag.lastError && backendDiag.lastError !== backendDiag.reason)
+              ? h('div', { style: { color: '#b02020', marginTop: 4 } }, '上次结果：' + backendDiag.lastError)
+              : null,
+            backendDiag.tail
+              ? h('pre', { className: 'qqg-mono', style: { whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto', marginTop: 6 } }, backendDiag.tail)
+              : null)
+            : null,
           h('p', { className: 'qqg-hint' }, '地址模板：Lagrange.OneBot 默认 ws://127.0.0.1:8081；NapCat / LLOneBot 默认 ws://127.0.0.1:3001；go-cqhttp 默认 ws://127.0.0.1:6700。端口与 token 在协议端自己的配置里；没开鉴权时 token 留空。'),
           h(Field, { label: '手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）', wide: true },
             h(TextArea, {

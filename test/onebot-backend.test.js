@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml } from '../lib/onebot-backend.js';
+import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
 import { BotManager } from '../lib/bot.js';
 
@@ -32,6 +32,38 @@ test('spawnBackend：空命令返回错误，不抛异常', () => {
   const r = spawnBackend('');
   assert.equal(r.ok, false);
   assert.match(r.error, /启动命令/);
+});
+
+test('inspectCommand：区分系统命令 / 绝对路径 / 相对路径 / 不存在的文件', () => {
+  // schtasks 这类系统命令交给 shell，不做文件校验
+  assert.equal(inspectCommand('schtasks /run /TN "Lagrange"').code, 'SYSTEM');
+  // 相对路径在宿主 cwd（不是协议端目录）下几乎必然找不到，必须给出可读原因
+  const rel = inspectCommand('Lagrange.OneBot.exe');
+  assert.equal(rel.ok, false);
+  assert.equal(rel.code, 'RELATIVE');
+  assert.match(rel.message, /绝对路径/u);
+  // 绝对路径但文件不存在
+  const missing = inspectCommand('C:\\definitely-not-here\\Lagrange.OneBot.exe');
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, 'MISSING');
+  // 绝对路径且真实存在：工作目录跟着可执行文件走
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-cmd-'));
+  const file = join(dir, 'run.bat');
+  writeFileSync(file, '@echo off\n', 'utf8');
+  try {
+    const hit = inspectCommand(`"${file}" -q 1`);
+    assert.equal(hit.ok, true);
+    assert.equal(hit.cwd, dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('firstCommandToken：去掉引号只取第一个 token', () => {
+  assert.equal(firstCommandToken('"C:\\a b\\run.bat" -q 1'), 'C:\\a b\\run.bat');
+  assert.equal(firstCommandToken("'./x.sh' --flag"), './x.sh');
+  assert.equal(firstCommandToken('  napcat.bat  '), 'napcat.bat');
+  assert.equal(firstCommandToken(''), '');
 });
 
 test('协议端预设：默认 Lagrange，未知 id 回退 Lagrange', () => {
