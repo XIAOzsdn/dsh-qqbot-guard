@@ -1504,8 +1504,8 @@ function renderSettings(el) {
         <button id="s-login-refresh" class="btn ghost" type="button">刷新状态</button>
         <span id="s-login-quick" class="row"></span>
       </div>
-      <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可；这台机器上登录过的账号可以一键快速登录。换号请先在协议端退出登录。</p>
-      <div class="grid cols-2" style="margin-top:10px">
+      <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可（NapCat / LLOneBot 还支持本机登录过的账号一键快速登录）。换号请先在协议端退出登录。</p>
+      <div class="grid cols-2" style="margin-top:10px" id="s-login-webui-fields">
         <label class="field"><span>协议端 WebUI 地址</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="http://127.0.0.1:6099" ${disabledAttr(ro)}></label>
         <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
       </div>
@@ -1961,11 +1961,16 @@ function renderSettings(el) {
         qrBtn.style.display = '';
         qrBtn.textContent = '扫码登录（获取二维码）';
       }
+      // WebUI 地址/令牌只对 NapCat / LLOneBot 有意义，Lagrange 上显示 6099 只会误导
+      const wf = $('s-login-webui-fields');
+      if (wf) wf.style.display = 'none';
       body.innerHTML = `<div class="hint">${esc(data.hint || '')}</div>`;
       const qb = $('s-login-quick');
       if (qb) qb.innerHTML = '';
       return;
     }
+    const wfOn = $('s-login-webui-fields');
+    if (wfOn) wfOn.style.display = '';
     const qrBtn = $('s-login-qr-btn');
     if (qrBtn) qrBtn.style.display = '';
     const rows = [];
@@ -2031,9 +2036,14 @@ function renderSettings(el) {
         return;
       }
       if (box) {
-        const body = r2.data.html
-          ? `<pre style="background:#000;color:#fff;font:3px/1 ui-monospace,Consolas,monospace;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%">${r2.data.html}</pre>`
-          : `<pre style="background:#000;color:#fff;font:4px/1 ui-monospace,Consolas,monospace;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%">${esc(r2.data.qr || '')}</pre>`;
+        let body;
+        if (r2.data.dataUrl) {
+          body = `<img src="${r2.data.dataUrl}" alt="QQ 登录二维码" style="width:180px;height:180px;border-radius:8px;background:#fff">`;
+        } else if (r2.data.html) {
+          body = `<pre style="background:#000;color:#fff;font:3px/1 ui-monospace,Consolas,monospace;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%">${r2.data.html}</pre>`;
+        } else {
+          body = `<pre style="background:#000;color:#fff;font:4px/1 ui-monospace,Consolas,monospace;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%">${esc(r2.data.qr || '')}</pre>`;
+        }
         box.innerHTML = `<div class="hint">用手机 QQ 扫描下面的二维码（约 2 分钟有效）</div>${body}`;
       }
       return;

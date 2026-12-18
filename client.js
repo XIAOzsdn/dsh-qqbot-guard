@@ -1666,17 +1666,23 @@ window.__ModuleLoader__.load({
           consoleQr
             ? h('div', { style: { marginTop: 12 } },
               h('div', { className: 'qqg-sub' }, '用手机 QQ 扫描下面的二维码（约 2 分钟有效）'),
-              consoleQr.html
-                ? h('pre', {
-                  className: 'qqg-qr',
-                  style: { marginTop: 8, fontSize: '3px' },
-                  dangerouslySetInnerHTML: { __html: consoleQr.html },
+              consoleQr.dataUrl
+                ? h('img', {
+                  src: consoleQr.dataUrl,
+                  alt: 'QQ 登录二维码',
+                  style: { marginTop: 8, width: 180, height: 180, borderRadius: 8, background: '#fff', border: '1px solid var(--dsw-alias-border-primary,#e5e6eb)' },
                 })
-                : h('pre', { className: 'qqg-qr', style: { marginTop: 8 } }, consoleQr.qr || ''))
+                : consoleQr.html
+                  ? h('pre', {
+                    className: 'qqg-qr',
+                    style: { marginTop: 8, fontSize: '3px' },
+                    dangerouslySetInnerHTML: { __html: consoleQr.html },
+                  })
+                  : h('pre', { className: 'qqg-qr', style: { marginTop: 8 } }, consoleQr.qr || ''))
             : null,
           err ? h('div', { className: 'qqg-note', style: { color: '#b02020', whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' } }, err) : null,
           h('div', { className: 'qqg-hint', style: { marginTop: 8 } },
-            '二维码取自协议端进程的控制台输出；若读不到，请直接在该协议端窗口里扫码。登录态由协议端保存，掉线自动重连。'));
+            '二维码优先取自协议端自己保存的 qrcode.png（手动启动协议端也能读到），其次取自插件拉起的协议端控制台输出；若仍读不到，请直接在协议端窗口里扫码。登录态由协议端保存，掉线自动重连。'));
       }
       var account = (info && info.account) || {};
       var quick = (info && info.quick) || [];

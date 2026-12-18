@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken } from '../lib/onebot-backend.js';
+import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
 import { BotManager } from '../lib/bot.js';
 
@@ -64,6 +64,41 @@ test('firstCommandToken：去掉引号只取第一个 token', () => {
   assert.equal(firstCommandToken("'./x.sh' --flag"), './x.sh');
   assert.equal(firstCommandToken('  napcat.bat  '), 'napcat.bat');
   assert.equal(firstCommandToken(''), '');
+});
+
+test('sniffImageMime：按文件头识别图片类型，非图片返回空串', () => {
+  assert.equal(sniffImageMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])), 'image/png');
+  assert.equal(sniffImageMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
+  assert.equal(sniffImageMime(Buffer.from('BMxxxx')), 'image/bmp');
+  assert.equal(sniffImageMime(Buffer.from('not image')), '');
+  assert.equal(sniffImageMime(Buffer.alloc(0)), '');
+});
+
+test('findQrImageFile：只认新鲜且是图片的 qrcode.png', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-qrfile-'));
+  try {
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(200, 7),
+    ]);
+    writeFileSync(join(dir, 'qrcode.png'), png);
+    const hit = findQrImageFile([dir]);
+    assert.ok(hit, '应找到 qrcode.png');
+    assert.equal(hit.mime, 'image/png');
+    assert.match(hit.dataUrl, /^data:image\/png;base64,/u);
+
+    // 过期的图片不算可用
+    const old = new Date(Date.now() - 10 * 60_000);
+    utimesSync(join(dir, 'qrcode.png'), old, old);
+    assert.equal(findQrImageFile([dir]), null, '过期二维码应被拒绝');
+
+    // 同名但不是图片的文件也不算
+    rmSync(join(dir, 'qrcode.png'));
+    writeFileSync(join(dir, 'qrcode.png'), 'this is not an image '.repeat(20), 'utf8');
+    assert.equal(findQrImageFile([dir]), null, '非图片内容应被拒绝');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('协议端预设：默认 Lagrange，未知 id 回退 Lagrange', () => {
