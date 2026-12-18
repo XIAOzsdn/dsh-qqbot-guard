@@ -56,6 +56,7 @@ window.__ModuleLoader__.load({
       '.qqg-toast{position:sticky;bottom:8px;margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(31,158,79,.12);border:1px solid rgba(31,158,79,.3);color:#187a3d;font-size:12px}',
       '.qqg-toast[data-err="1"]{background:rgba(221,51,51,.1);border-color:rgba(221,51,51,.3);color:#b02020}',
       '.qqg-note{font-size:12px;color:var(--dsw-alias-text-secondary,#6b7280);background:rgba(124,108,240,.07);border:1px solid rgba(124,108,240,.2);border-radius:8px;padding:8px 10px;margin:8px 0}',
+      '.qqg-qr{background:#000;color:#fff;font-family:ui-monospace,Consolas,monospace;font-size:4px;line-height:1;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%}',
       '.qqg-hint{font-size:12px;color:var(--dsw-alias-text-secondary,#6b7280)}',
       '.qqg-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;margin:0 14px 8px 0}',
       '.qqg-empty{padding:28px 0;text-align:center;color:var(--dsw-alias-text-secondary,#8a919c);font-size:12.5px}',
@@ -1578,6 +1579,12 @@ window.__ModuleLoader__.load({
       var errState = useState('');
       var err = errState[0];
       var setErr = errState[1];
+      var cqState = useState(null);
+      var consoleQr = cqState[0];
+      var setConsoleQr = cqState[1];
+      var cqBusyState = useState('');
+      var cqBusy = cqBusyState[0];
+      var setCqBusy = cqBusyState[1];
 
       async function load() {
         var r = await api('napcat/login');
@@ -1623,32 +1630,40 @@ window.__ModuleLoader__.load({
         props.notify('已提交登录 ' + uin + '，几秒后自动生效');
         setTimeout(function () { void load(); }, 3000);
       }
+      async function fetchConsoleQr() {
+        setCqBusy('qr');
+        setErr('');
+        var r = await api('napcat/login/console', {});
+        setCqBusy('');
+        if (!r.ok) { setErr((r.error && r.error.message) || '取二维码失败'); return; }
+        setConsoleQr(r.data.qr || '');
+      }
 
       var webui = (info && info.webui) || null;
 
-      // 纯协议端（Lagrange / go-cqhttp 等）没有 WebUI 扫码接口：列出三种登录方式及可用性
+      // 纯协议端（Lagrange / go-cqhttp 等）：扫码入口从协议端进程控制台抓二维码
       if (info && info.supported === false) {
-        var methodList = info.methods || [];
         return h('div', { className: 'qqg-card' },
-          h('h4', null, 'QQ 账号登录', h('span', { className: 'qqg-sub' }, (info.backendLabel || '当前协议端') + ' · 由协议端完成登录')),
-          h('div', { className: 'qqg-note' }, info.hint || '当前协议端不支持插件扫码登录，请在协议端自带的控制台完成 QQ 登录。'),
-          h('div', { className: 'qqg-list', style: { marginTop: 10 } },
-            methodList.map(function (m) {
-              return h('div', { className: 'qqg-item', key: m.id },
-                h('div', { className: 'qqg-main' },
-                  h('div', null, m.name + ' ',
-                    h('span', { className: 'qqg-pill', 'data-t': m.available ? 'ok' : 'off' }, m.available ? '可用' : '不可用')),
-                  h('div', { className: 'qqg-sub' }, m.detail)),
-                m.url
-                  ? h(Btn, {
-                    onClick: function () {
-                      try { window.open(m.url, '_blank'); } catch (e) { /* ignore */ }
-                    },
-                  }, '打开协议端 WebUI')
-                  : null);
-            })),
+          h('h4', null, 'QQ 账号登录', h('span', { className: 'qqg-sub' }, (info.backendLabel || '当前协议端') + ' · 扫码登录')),
+          h('div', { className: 'qqg-note' }, info.hint || '当前协议端由它自己生成登录二维码。'),
+          h('div', { className: 'qqg-row', style: { marginTop: 10 } },
+            h(Btn, {
+              disabled: cqBusy === 'qr',
+              onClick: function () { void fetchConsoleQr(); },
+            }, cqBusy === 'qr' ? '正在读取二维码…' : '扫码登录（获取二维码）'),
+            info.webuiUrl
+              ? h(Btn, {
+                onClick: function () { try { window.open(info.webuiUrl, '_blank'); } catch (e) { /* ignore */ } },
+              }, '打开协议端 WebUI')
+              : null),
+          consoleQr
+            ? h('div', { style: { marginTop: 12 } },
+              h('div', { className: 'qqg-sub' }, '用手机 QQ 扫描下面的二维码（约 2 分钟有效）'),
+              h('pre', { className: 'qqg-qr', style: { marginTop: 8 } }, consoleQr))
+            : null,
+          err ? h('div', { className: 'qqg-note', style: { color: '#b02020' } }, err) : null,
           h('div', { className: 'qqg-hint', style: { marginTop: 8 } },
-            '插件只负责连接 WebSocket；登录态由协议端自己保存，掉线后会自动重连。'));
+            '二维码取自协议端进程的控制台输出；若读不到，请直接在该协议端窗口里扫码。登录态由协议端保存，掉线自动重连。'));
       }
       var account = (info && info.account) || {};
       var quick = (info && info.quick) || [];
@@ -1714,8 +1729,6 @@ window.__ModuleLoader__.load({
             '已用普通 QQ 账号在线：收发消息、群管理、（充值时）浏览器自动化都用这个账号，不需要 QQ 客户端。',
             '换号请在协议端控制台退出后重新扫码，或改启动命令用别的账号启动。')
           : null,
-        h('div', { className: 'qqg-hint', style: { marginTop: 6 } },
-          '账号密码登录：腾讯已关闭第三方协议端的密码登录，无法使用；请用扫码或 QQ 客户端快速登录。'),
         err ? h('div', { className: 'qqg-note', style: { color: '#b02020' } }, err) : null,
         h('div', { className: 'qqg-row', style: { marginTop: 10 } },
           h(Field, { label: '协议端 WebUI 地址', hint: '协议端 WebUI 默认 http://127.0.0.1:6099' },

@@ -1898,6 +1898,7 @@ function renderSettings(el) {
 
   /* QQ 账号登录（协议端）：状态 / 扫码 / 快速登录，都在设置页完成，不用开 QQ 客户端 */
   function paintLogin(data) {
+    state.loginUnsupported = data?.supported === false;
     const pill = $('s-login-pill');
     const body = $('s-login-body');
     const webui = data?.webui || null;
@@ -1913,16 +1914,11 @@ function renderSettings(el) {
     // 纯协议端（Lagrange/go-cqhttp 等）不支持插件扫码：展示三种登录方式，不再弹错误
     if (data?.supported === false) {
       const qrBtn = $('s-login-qr-btn');
-      if (qrBtn) qrBtn.style.display = 'none';
-      const methods = data.methods || [];
-      body.innerHTML = `<div class="hint">${esc(data.hint || '')}</div>`
-        + methods.map((m) => `<div style="margin-top:8px">${esc(m.name)} `
-          + `<span class="pill ${m.available ? 'ok' : 'off'}">${m.available ? '可用' : '不可用'}</span>`
-          + `<div class="hint">${esc(m.detail)}</div>`
-          + `${m.url ? `<button class="btn ghost" data-open="${esc(m.url)}" type="button">打开协议端 WebUI</button>` : ''}</div>`).join('');
-      body.querySelectorAll('button[data-open]').forEach((btn) => {
-        btn.addEventListener('click', () => { try { window.open(btn.dataset.open, '_blank'); } catch { /* ignore */ } });
-      });
+      if (qrBtn) {
+        qrBtn.style.display = '';
+        qrBtn.textContent = '扫码登录（获取二维码）';
+      }
+      body.innerHTML = `<div class="hint">${esc(data.hint || '')}</div>`;
       const qb = $('s-login-quick');
       if (qb) qb.innerHTML = '';
       return;
@@ -1979,6 +1975,20 @@ function renderSettings(el) {
   }
   async function showLoginQr(refresh) {
     const box = $('s-login-qr');
+    if (state.loginUnsupported) {
+      if (box) box.innerHTML = '<div class="hint">正在从协议端进程读取二维码…</div>';
+      const r2 = await req('/napcat/login/console', { method: 'POST', body: {} });
+      if (!r2.ok) {
+        if (box) box.innerHTML = '';
+        toast(r2.error?.message || '取二维码失败', true);
+        return;
+      }
+      if (box) {
+        box.innerHTML = `<div class="hint">用手机 QQ 扫描下面的二维码（约 2 分钟有效）</div>
+          <pre style="background:#000;color:#fff;font:4px/1 ui-monospace,Consolas,monospace;padding:8px;border-radius:6px;display:inline-block;white-space:pre;overflow:auto;max-width:100%">${esc(r2.data.qr || '')}</pre>`;
+      }
+      return;
+    }
     const r = await req('/napcat/login/qr', { method: 'POST', body: { refresh: !!refresh } });
     if (!r.ok) { toast(r.error?.message || '取二维码失败', true); return; }
     if (box) {

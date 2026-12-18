@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget } from '../lib/onebot-backend.js';
+import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
 import { BotManager } from '../lib/bot.js';
 
@@ -70,6 +70,17 @@ test('老配置按端口推断协议端（避免 NapCat 被误判成默认 Lagra
 });
 
 /* ---------------- 自动拉起协议端的防重复（v1.7.5 修复进程雪崩） ---------------- */
+
+test('控制台二维码：去 ANSI 与块提取', () => {
+  assert.equal(stripAnsi('\u001B[32m你好\u001B[0m'), '你好');
+  const row = '█▀▀▀▀▀█ ▄▄▄ █▀▀▀▀▀█ ▄ █';
+  const block = Array.from({ length: 10 }, () => row).join('\n');
+  const qr = extractConsoleQr(`启动中...\n${block}\n请扫码\n`);
+  assert.equal(qr, block);
+  assert.equal(extractConsoleQr('没有任何图形的内容'), '');
+  // 少于 8 行不算二维码
+  assert.equal(extractConsoleQr(`${row}\n${row}`), '');
+});
 
 test('协议端隔离：选 Lagrange 不会沿用 NapCat 的地址和启动命令', () => {
   const lagrange = resolveBackendConfig({
