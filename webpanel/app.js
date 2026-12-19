@@ -1506,7 +1506,7 @@ function renderSettings(el) {
       </div>
       <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可（NapCat / LLOneBot 还支持本机登录过的账号一键快速登录）。换号请先在协议端退出登录。</p>
       <div class="grid cols-2" style="margin-top:10px" id="s-login-webui-fields">
-        <label class="field"><span>协议端 WebUI 地址</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="http://127.0.0.1:6099" ${disabledAttr(ro)}></label>
+        <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="留空自动读取（LLOneBot 常见 3080 / NapCat 常见 6099）" ${disabledAttr(ro)}></label>
         <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
       </div>
     </div>
@@ -1532,7 +1532,7 @@ function renderSettings(el) {
       </div>
       <div class="grid cols-2" style="margin-top:10px">
         <label class="field"><span>协议端类型</span>
-          <select id="s-napcat-backend" ${disabledAttr(ro)} data-cmds="${esc(JSON.stringify(napcat.startCommandByBackend || {}))}" onchange="var P={lagrange:'ws://127.0.0.1:8081',napcat:'ws://127.0.0.1:3001',llonebot:'ws://127.0.0.1:3001',gocqhttp:'ws://127.0.0.1:6700',custom:''};var u=document.getElementById('s-napcat-url');if(u)u.value=P[this.value]||'';var c=document.getElementById('s-napcat-cmd');if(c){try{c.value=(JSON.parse(this.dataset.cmds||'{}')||{})[this.value]||''}catch(e){c.value=''}}">
+          <select id="s-napcat-backend" ${disabledAttr(ro)} data-cmds="${esc(JSON.stringify(napcat.startCommandByBackend || {}))}" onchange="var P={llonebot:'ws://127.0.0.1:3001',napcat:'ws://127.0.0.1:3001',gocqhttp:'ws://127.0.0.1:6700',custom:'',lagrange:'ws://127.0.0.1:8081'};var u=document.getElementById('s-napcat-url');if(u)u.value=P[this.value]||'';var w=document.getElementById('s-napcat-webui-url');if(w)w.value='';var c=document.getElementById('s-napcat-cmd');if(c){try{c.value=(JSON.parse(this.dataset.cmds||'{}')||{})[this.value]||''}catch(e){c.value=''}}">
             <option value="llonebot" ${(napcat.backend || 'llonebot') === 'llonebot' ? 'selected' : ''}>LLOneBot（QQNT 插件·默认）</option>
             <option value="napcat" ${napcat.backend === 'napcat' ? 'selected' : ''}>NapCat</option>
             <option value="gocqhttp" ${napcat.backend === 'gocqhttp' ? 'selected' : ''}>go-cqhttp</option>
@@ -1955,7 +1955,7 @@ function renderSettings(el) {
       pill.className = `pill ${tone}`;
       pill.textContent = !webui ? '读取中…'
         : loggedIn ? '已登录'
-          : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : '协议端不可达');
+          : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : 'WebUI 不可达');
     }
     if (!body) return;
     // 纯协议端（Lagrange/go-cqhttp 等）不支持插件扫码：展示三种登录方式，不再弹错误
@@ -1978,6 +1978,9 @@ function renderSettings(el) {
     const qrBtn = $('s-login-qr-btn');
     if (qrBtn) qrBtn.style.display = '';
     const rows = [];
+    if (webui && !webui.reachable) {
+      rows.push('<div class="hint">WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket（LLOneBot 默认 <span class="mono">ws://127.0.0.1:3001</span>）。WebUI 不通不影响连接：请到下方「协议端连接」点「检查协议端状态」，若显示「连接：已建立」即可正常使用。</div>');
+    }
     if (webui?.reason) rows.push(`<div class="hint">${esc(webui.reason)}</div>`);
     if (webui?.reachable) {
       rows.push(`<div>当前账号：<b>${esc(loggedIn ? (webui.nick || '未知昵称') : '未登录')}</b>`
