@@ -37,9 +37,17 @@
 - 新增 `readOneBot11Config()`：读取协议端自己的 OneBot v11 配置（`data/config/onebot11*.json`、`config/onebot11*.json`，兼容 `wsPort + token` 与 `network.websocketServers[]` 两种结构），连接时优先使用配置里的实际端口与 token，不再依赖 3001 假设
 - 「检查协议端状态」新增提示：LLBot 的 OneBot v11 需在 WebUI（默认 `http://127.0.0.1:3080`）启用「WebSocket 服务端（正向）」，端口需与插件地址一致
 
+### 修复：覆盖安装 / 换 profile 后配置丢失
+
+- `saveSettings()` 现在同时写 `settings.json` 与 `settings.bak.json`（原子写）
+- 启动时读取顺序改为：主文件 → 同目录备份 → 相邻 `qqbot-guard` 数据目录中最近修改的 `settings.json`；恢复后立即写回主文件
+- 覆盖插件文件或用不同 `--profile` 重新 add 导致数据目录变化时，旧配置（含完全手动模式参数）会自动迁移过来
+- 迁移只在路径含 `qqbot-guard` 数据目录时生效，不会误读其它程序的 `settings.json`
+- 新增 `test/store.test.js` 4 项用例（备份、缺失恢复、跨目录迁移、不误读）
+
 ### 验证
 
-- `npm run validate` 10/10 PASS；`npm test` 308/308 pass
+- `npm run validate` 10/10 PASS；`npm test` 312/312 pass
 
 ## v1.7.15
 
