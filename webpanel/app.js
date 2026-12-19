@@ -1506,7 +1506,7 @@ function renderSettings(el) {
       </div>
       <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可（NapCat / LLOneBot 还支持本机登录过的账号一键快速登录）。换号请先在协议端退出登录。</p>
       <div class="grid cols-2" style="margin-top:10px" id="s-login-webui-fields">
-        <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="留空自动读取（LLOneBot 常见 3080 / NapCat 常见 6099）" ${disabledAttr(ro)}></label>
+        <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="留空自动读取协议端配置" ${disabledAttr(ro)}></label>
         <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
       </div>
     </div>
@@ -1533,7 +1533,7 @@ function renderSettings(el) {
       <div class="grid cols-2" style="margin-top:10px">
         <label class="field"><span>协议端类型</span>
           <select id="s-napcat-backend" ${disabledAttr(ro)} data-cmds="${esc(JSON.stringify(napcat.startCommandByBackend || {}))}" onchange="var P={llonebot:'ws://127.0.0.1:3001',napcat:'ws://127.0.0.1:3001',gocqhttp:'ws://127.0.0.1:6700',custom:'',lagrange:'ws://127.0.0.1:8081'};var u=document.getElementById('s-napcat-url');if(u)u.value=P[this.value]||'';var w=document.getElementById('s-napcat-webui-url');if(w)w.value='';var c=document.getElementById('s-napcat-cmd');if(c){try{c.value=(JSON.parse(this.dataset.cmds||'{}')||{})[this.value]||''}catch(e){c.value=''}}">
-            <option value="llonebot" ${(napcat.backend || 'llonebot') === 'llonebot' ? 'selected' : ''}>LLOneBot（QQNT 插件·默认）</option>
+            <option value="llonebot" ${(napcat.backend || 'llonebot') === 'llonebot' ? 'selected' : ''}>Lucky Lillia Bot（LLBot·原名 LLOneBot·默认）</option>
             <option value="napcat" ${napcat.backend === 'napcat' ? 'selected' : ''}>NapCat</option>
             <option value="gocqhttp" ${napcat.backend === 'gocqhttp' ? 'selected' : ''}>go-cqhttp</option>
             <option value="custom" ${napcat.backend === 'custom' ? 'selected' : ''}>自定义 OneBot v11</option>
