@@ -1706,13 +1706,17 @@ function renderSettings(el) {
         <button id="s-login-refresh" class="btn ghost" type="button">刷新状态</button>
         <span id="s-login-quick" class="row"></span>
       </div>
-      <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可${backendCaps().quickLogin ? `（${esc(backendName())} 还支持本机登录过的账号一键快速登录）` : ''}。换号请先在协议端退出登录。</p>
-      ${advBlock('login-webui', `
+      <p class="hint" style="margin-top:8px">${esc(backendCaps().webui
+        ? `登录、换号都在这里完成：二维码由协议端生成，手机 QQ 扫码确认即可${backendCaps().quickLogin ? `（${backendName()} 还支持本机登录过的账号一键快速登录）` : ''}。换号请先在协议端退出登录。`
+        : (backendId() === 'custom'
+          ? '自定义协议端：插件不代管登录，只在 OneBot v11 正向 WebSocket 上收发消息；协议端提供 WebUI 时可在下方填地址与令牌，否则请在其控制台扫码。'
+          : `${backendName()} 不提供 WebUI：登录与换号在协议端自己的窗口完成，本页只能读取它打印的二维码。`))}</p>
+      ${backendCaps().webui || backendId() === 'custom' ? advBlock('login-webui', `
         <div class="grid cols-2" id="s-login-webui-fields">
           <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="${esc(napcatBackendInfo(napcatBackendId).webui ? `留空自动读取（默认 ${napcatBackendInfo(napcatBackendId).webui}）` : '留空自动读取协议端配置')}" ${disabledAttr(ro)}></label>
           <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
         </div>
-      `, '扫码用的 WebUI 地址与令牌')}
+      `, backendCaps().webui ? '扫码用的 WebUI 地址与令牌' : '可选：协议端 WebUI 地址与令牌（自定义类型需手填）') : ''}
     </div>
 
     <div class="card">
@@ -2374,7 +2378,8 @@ function renderSettings(el) {
       const tone = !webui ? (onebotOnline ? 'ok' : 'off') : loggedIn ? 'ok' : (webui.reachable ? 'warn' : 'bad');
       pill.className = `pill ${tone}`;
       pill.textContent = !webui
-        ? (onebotOnline ? '已连接（OneBot）' : (backendCaps().webui ? 'WebUI 未提供' : '无需 WebUI'))
+        ? (onebotOnline ? '已连接（OneBot）'
+          : (backendCaps().webui ? 'WebUI 未提供' : (backendId() === 'custom' ? '未配置 WebUI' : '不支持 WebUI')))
         : loggedIn ? '已登录'
           : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : 'WebUI 不可达');
     }
@@ -2386,16 +2391,16 @@ function renderSettings(el) {
         qrBtn.style.display = '';
         qrBtn.textContent = '扫码登录（获取二维码）';
       }
-      // WebUI 地址/令牌只有支持 WebUI 的协议端才有意义，其余协议端直接隐藏，避免误导
+      // WebUI 地址/令牌对不提供 WebUI 的协议端没有意义；自定义类型保留（用户可能自己填）
       const wf = $('s-login-webui-fields');
-      if (wf) wf.style.display = backendCaps().webui ? '' : 'none';
+      if (wf) wf.style.display = backendCaps().webui || backendId() === 'custom' ? '' : 'none';
       body.innerHTML = `<div class="hint">${esc(data.hint || '')}</div>`;
       const qb = $('s-login-quick');
       if (qb) qb.innerHTML = '';
       return;
     }
     const wfOn = $('s-login-webui-fields');
-    if (wfOn) wfOn.style.display = backendCaps().webui ? '' : 'none';
+    if (wfOn) wfOn.style.display = backendCaps().webui || backendId() === 'custom' ? '' : 'none';
     const qrBtn = $('s-login-qr-btn');
     if (qrBtn) qrBtn.style.display = '';
     const rows = [];
