@@ -1588,6 +1588,8 @@ function renderSettings(el) {
   const net = state.net;
   const napcat = s.napcat || {};
   const napcatState = state.boot.napcat || {};
+  // OneBot 连接状态以连接为准；napcatState.connected 只代表花名册是否同步过
+  const napcatOnline = state.status?.state === 'online' || !!state.status?.selfId || !!napcatState.connected;
   // 完全手动连接：地址栏显示当前协议端的地址；手填主机/端口/路径优先，留空则从地址反解
   const napcatBackendId = napcat.backend || 'llonebot';
   const wsUrlShown = (napcat.wsUrlByBackend || {})[napcatBackendId]
@@ -1658,7 +1660,8 @@ function renderSettings(el) {
         <label class="check"><input id="s-napcat-detect" type="checkbox" ${napcat.autoDetect !== false ? 'checked' : ''} ${disabledAttr(ro)}>连不上时自动探测地址</label>
         <label class="check"><input id="s-napcat-auto" type="checkbox" ${napcat.autoSync ? 'checked' : ''} ${disabledAttr(ro)}>打开成员页时自动同步</label>
         <label class="check"><input id="s-napcat-nocache" type="checkbox" ${napcat.noCache !== false ? 'checked' : ''} ${disabledAttr(ro)}>绕过协议端缓存（no_cache）</label>
-        <span class="pill ${napcatState.connected ? 'ok' : 'off'}">${esc(napcatState.connected ? '已连接' : (napcatState.lastError ? '连接异常' : '未连接'))}</span>
+        <span class="pill ${napcatOnline ? 'ok' : 'off'}">${esc(napcatOnline ? '已连接' : (napcatState.lastError ? '连接异常' : '未连接'))}</span>
+        <span class="hint">目录：${esc(napcatState.connected ? '已同步' : '未同步')}</span>
       </div>
       <div class="grid cols-2" style="margin-top:10px">
         <label class="field"><span>协议端类型</span>
@@ -2309,9 +2312,11 @@ function renderSettings(el) {
     const webui = data?.webui || null;
     const loggedIn = !!webui?.isLogin;
     if (pill) {
-      const tone = !webui ? 'off' : loggedIn ? 'ok' : (webui.reachable ? 'warn' : 'bad');
+      const onebotOnline = state.status?.state === 'online' || !!state.status?.selfId;
+      const tone = !webui ? (onebotOnline ? 'ok' : 'off') : loggedIn ? 'ok' : (webui.reachable ? 'warn' : 'bad');
       pill.className = `pill ${tone}`;
-      pill.textContent = !webui ? '读取中…'
+      pill.textContent = !webui
+        ? (onebotOnline ? '已连接（OneBot）' : 'WebUI 未提供')
         : loggedIn ? '已登录'
           : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : 'WebUI 不可达');
     }
@@ -2336,6 +2341,9 @@ function renderSettings(el) {
     const qrBtn = $('s-login-qr-btn');
     if (qrBtn) qrBtn.style.display = '';
     const rows = [];
+    if (!webui) {
+      rows.push('<div class="hint">未取到协议端 WebUI 信息：只要顶部显示「QQ 账号在线」，消息收发即已正常，扫码/换号请在协议端自己的界面完成。若要在插件内扫码，请到下方「协议端连接 → 完全手动模式」填写 WebUI 主机与端口（LLBot 默认 <span class="mono">127.0.0.1:3080</span>）后点「刷新状态」。</div>');
+    }
     if (webui && !webui.reachable) {
       rows.push('<div class="hint">WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket（LLOneBot 默认 <span class="mono">ws://127.0.0.1:3001</span>）。WebUI 不通不影响连接：请到下方「协议端连接」点「检查协议端状态」，若显示「连接：已建立」即可正常使用。</div>');
     }
