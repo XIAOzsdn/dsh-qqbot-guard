@@ -604,48 +604,67 @@ AI 安装完成后，你需要手动完成两件事：
 
 ### AI 一键填写手动连接参数（可选，v1.7.16 新增）
 
-不改代码。把下面这段发给 AI，它读本机真实配置，把「完全手动模式」填好并连接。
+不改代码。把下面这段发给 AI（无需图形界面能力），它读本机真实数据、直接写插件的数据文件。
 
 ```text
-读取本机协议端真实配置，填写 dsh-qqbot-guard 的「完全手动模式」。只读本地文件，不改协议端配置，不上传数据。
+读取本机协议端真实配置，写入 dsh-qqbot-guard 的「完全手动模式」数据。只操作本地文件，不改协议端配置，不上传数据。
 
-一、找协议端路径（进程优先，找不到再扫安装目录）
+一、找到插件的数据文件（settings.json）
+- Windows：C:\Users\<用户名>\qqbot-guard\<profile>\qqbot-guard\settings.json
+- Linux / macOS：~/qqbot-guard/<profile>/qqbot-guard/settings.json
+- <profile> 默认 _default；用 dsh --profile web 部署时为 web。不确定就递归搜索：
+  Windows: Get-ChildItem "$HOME\qqbot-guard" -Recurse -Filter settings.json
+  Linux/macOS: find ~/qqbot-guard -name settings.json
+- 只改这一个文件，别新建、别动同目录的 state.json / announcements.json / audit.jsonl。
+
+二、找协议端可执行文件绝对路径（进程优先，找不到再扫安装目录）
 - LLBot（原名 LLOneBot）：进程 llbot / LLBot / LuckyLilliaBot，程序 llbot.exe
 - NapCat：进程 napcat / NapCatWinBootMain / napcat.exe
 - go-cqhttp：进程 gocqhttp
-输出可执行文件绝对路径，例如 C:\LLBot\llbot.exe。
 
-二、读正向 WebSocket 端口与 Token（取实际值，不要用默认值）
-- LLBot：<安装目录>/data/config/onebot11_<QQ号>.json → enableWs、wsPort、token
-- NapCat：<安装目录>/config/onebot11_<QQ号>.json → network.websocketServers[] 中 enable=true 的 port、token
-- 若没有启用的正向 WS：告诉我打开哪个配置项，不要自己改。
+三、读协议端真实参数（取实际值，禁止用默认值猜）
+- 正向 WS：LLBot 读 <安装目录>/data/config/onebot11_<QQ号>.json 的 enableWs、wsPort、token；
+  NapCat 读 <安装目录>/config/onebot11_<QQ号>.json 的 network.websocketServers[] 中 enable=true 的 port、token
+  没有启用的正向 WS 就告诉我该开哪一项，不要自己改协议端配置。
+- WebUI：LLBot 读 <安装目录>/bin/llbot/default_config.json 的 webui.host、webui.port（密码在 bin/llbot/data/webui_token.txt）；
+  NapCat 读 <安装目录>/napcat/config/webui.json 的 port、token
 
-三、读 WebUI 地址
-- LLBot：<安装目录>/bin/llbot/default_config.json → webui.host、webui.port；密码在 <安装目录>/bin/llbot/data/webui_token.txt
-- NapCat：<安装目录>/napcat/config/webui.json → port、token
+四、写入 settings.json 的 napcat 字段（键名必须一字不差，值按三填写）
+{
+  "napcat": {
+    "enabled": true,
+    "manualMode": true,
+    "backend": "custom",
+    "wsHost": "127.0.0.1",
+    "wsPort": 3001,
+    "wsPath": "",
+    "wsUrl": "ws://127.0.0.1:3001",
+    "token": "",
+    "startCommand": "C:\\LLBot\\llbot.exe",
+    "startArgs": "",
+    "webuiHost": "127.0.0.1",
+    "webuiPort": 3080,
+    "webuiUrl": "http://127.0.0.1:3080"
+  }
+}
+填写规则：
+- manualMode 必须为 true（关闭自动探测与地址纠正）；enabled 必须为 true。
+- backend 固定 "custom"，避免被协议端预设覆盖。
+- wsHost / wsPort / wsPath 来自三；wsUrl 必须写成 ws://<wsHost>:<wsPort><wsPath>，三者要与它一致。
+- token 填三读到的 token，没有就空字符串。
+- startCommand 只写可执行文件绝对路径（反斜杠要转义成 \\），startArgs 写启动参数，没有就空字符串。
+- webuiHost / webuiPort 来自三；webuiUrl 写成 http://<webuiHost>:<webuiPort>。
+- 其它已有字段一律保留，不要删除，不要重置成默认值。
 
-四、填面板（位置要精确到这一层）
-打开面板 → 左侧「设置」→ 找到「协议端连接」卡片 → 勾选「完全手动模式」→ 依次填写：
-1. WebSocket 主机（如 127.0.0.1）
-2. WebSocket 端口（第二步读到的端口）
-3. WebSocket 路径（一般为空）
-4. Token（第二步读到的 token，空则留空）
-5. 协议端可执行文件路径（第一步的绝对路径，只填路径）
-6. 启动参数（可留空；有则如 --port 3001）
-7. WebUI 主机（第三步的 host）
-8. WebUI 端口（第三步的 port）
-填完即已自动保存，再点同一卡片里的「手动连接」。
-
-五、失败怎么改（按返回文字对号入座）
-- 「端口不可连」：协议端没启动，或没启用正向 WS，或第二步端口与插件填的不一致 → 回到第二步核对端口后重填第 2 项。
-- 「连接失败：…」：Token 不对 → 回到第二步核对 token 后重填第 4 项。
-- 「WebUI 不可达」：只影响扫码，不影响连接；要扫码就改第 7、8 项为第三步读到的值。
-- 找不到配置文件：把协议端安装目录告诉我，我按目录再扫一次。
-
-输出一张表：字段名 / 填的值 / 来源文件（路径 + 字段名），不超过 10 行。
+五、生效与自检
+- 直接改文件后需重启宿主：dsh plugin --profile <profile> ... 或重启 dsh web，再点一次连接即可。
+- 写完后输出一张表：键名 / 值 / 来源文件与字段（≤10 行）。
+- 若连接报「端口不可连」：协议端未启动或未启用正向 WS，或端口与 wsPort 不一致，回到三核对该端口后改 wsPort 与 wsUrl；
+  报「连接失败」：token 不对，回到三核对后改 token。
 ```
 
-> 关键：端口与 Token 一律取协议端配置里的真实值；面板位置固定在「设置 → 协议端连接 → 完全手动模式」。
+> 关键：写的是 `settings.json` 里的 `napcat.*` 键，不是界面；`manualMode=true` + `backend="custom"` 保证插件不覆盖你填的值。
+
 
 ---
 
