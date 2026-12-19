@@ -33,6 +33,14 @@
 - 新增 `readOneBot11Config()`：读取协议端自己的 OneBot v11 配置（`data/config/onebot11*.json`、`config/onebot11*.json`，兼容 `wsPort + token` 与 `network.websocketServers[]` 两种结构），连接时优先使用配置里的实际端口与 token，不再依赖 3001 假设
 - 「检查协议端状态」新增提示：LLBot 的 OneBot v11 需在 WebUI（默认 `http://127.0.0.1:3080`）启用「WebSocket 服务端（正向）」，端口需与插件地址一致
 
+### 改进：协议端设置实时联动与即时保存
+
+- 切换「协议端类型」时，WebSocket 地址、WebUI 地址（清空交给实时发现）、启动命令、说明文字全部按该协议端实时联动，不再所有协议端显示同一段静态说明
+- 协议端相关设置改为**改完即时保存**：协议端类型、WebSocket 地址、Token、WebUI 地址与令牌、启动命令、自动启动、每天最多启动次数、缓存时长、超时、自动探测 / 自动同步 / no_cache、手动群映射
+- 独立控制台（`webpanel/app.js`）：控件 `change` → 只对变化的 `napcat` 字段做最小 patch 提交，成功后提示「已保存」，且不整页重渲染，避免冲掉其它未保存编辑
+- dsh 设置页（`client.js`）：改动写入草稿后 600ms 防抖提交 `napcat` 子树，成功后提示「设置已保存并热生效」
+- 违规防护、入群审批、AI 等关键设置仍保留手动保存
+
 ### 验证
 
 - `npm run validate` 10/10 PASS；`npm test` 308/308 pass（新增：WebUI 地址不预设、地址保留、`readOneBot11Config` 两种结构、`searchBackendCommand` 边界）
