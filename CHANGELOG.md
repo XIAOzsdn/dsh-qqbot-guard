@@ -45,6 +45,14 @@
 - 迁移只在路径含 `qqbot-guard` 数据目录时生效，不会误读其它程序的 `settings.json`
 - 新增 `test/store.test.js` 4 项用例（备份、缺失恢复、跨目录迁移、不误读）
 
+### 调整：AI 功能默认全部启用
+
+- `ai.enabled` 默认改为 `true`：本插件的违规补判、入群审批、入群答题、指令解析、普通用户通道闲聊都依赖模型，默认关闭会导致这些能力静默退化
+- `ai.quiz.enabled` 默认改为 `true`：AI 出题与 AI 判卷随插件一起生效
+- 入群答题题型可在设置中指定（`ai.quiz.mode`）：`mixed` 数学计算题 + 日常生活常识题（默认）、`arithmetic` 只出数学计算题、`daily` 只出日常生活常识题
+- AI 出题由 `generateQuiz()` 按题型生成；判卷先本地精确比对，未命中再由 `gradeQuiz()` 交给模型判断，允许同义说法、错别字与不同写法，数字题按数值比较（意思相近即通过）
+- 入群答题本体开关 `join.quiz.enabled` 仍默认关闭，需要答题验证时在设置中开启
+
 ### 验证
 
 - `npm run validate` 10/10 PASS；`npm test` 312/312 pass
