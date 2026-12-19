@@ -548,7 +548,7 @@ test('自然语言：余额 / 设备 / 重启都能识别（含 AI 兜底与二�
   const client = { sendGroupText: async (_gid, text) => { sent.push(text); return { ok: true }; } };
   const ai = {
     queryBalance: async () => ({ ok: true, currency: 'CNY', remaining: 3.5, host: 'api.moonshot.cn' }),
-    // v1.9.0 起所有自然语言指令先过 AI：模型按原意判定动作
+    // v1.7.18 起所有自然语言指令先过 AI：模型按原意判定动作
     parseIntent: async ({ text }) => ({
       ok: true,
       intent: {
