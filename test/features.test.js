@@ -505,6 +505,8 @@ test('/api余额：多个别名都能查询，非白名单拿不到', async () =
       ok: true, currency: 'CNY', remaining: 12.34, granted: 2, toppedUp: 10.34,
       host: 'api.deepseek.com', endpoint: '/user/balance',
     }),
+    // AI 默认启用后，非白名单成员的消息会走普通用户通道，需要给出可用的兜底实现
+    chatReply: async () => ({ ok: false, error: '测试未启用模型' }),
   };
   const mod = new Moderation({ store, getClient: () => client, logger: console, ai });
 
