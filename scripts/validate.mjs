@@ -54,10 +54,12 @@ await check('package.json 清单完整', () => {
   if (!pkg.engines || !pkg.engines.node) throw new Error('缺少 engines.node');
   if (!Array.isArray(pkg.os) || !pkg.os.includes('win32')) throw new Error('os 声明不完整');
   if (!pkg.dsh.bundle || !pkg.dsh.bundle.patch) throw new Error('缺少 dsh.bundle.patch');
-  if (!pkg.dsh.client || pkg.dsh.client.platform !== 'web') throw new Error('缺少 web client 声明');
-  for (const rel of ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'locale/zh.json', 'locale/en.json']) {
+  // 插件不再提供 dsh 设置页：dsh.client 必须不存在，避免又被挂上旧面板
+  if (pkg.dsh.client) throw new Error('dsh.client 应已移除（控制台只在独立网页端）');
+  for (const rel of ['index.js', 'cordis.patch.yml', 'icon.svg', 'locale/zh.json', 'locale/en.json']) {
     if (!existsSync(join(root, rel))) throw new Error(`缺少文件 ${rel}`);
   }
+  if (existsSync(join(root, 'client.js'))) throw new Error('client.js 应已删除');
   return pkg.name + '@' + pkg.version;
 });
 
@@ -136,29 +138,35 @@ await check('跨平台兼容性自检', async () => {
   }
 });
 
-await check('前端模块 ID 一致', () => {
-  const text = readFileSync(join(root, 'client.js'), 'utf8');
-  if (!text.includes("id: 'dsh-qqbot-guard'")) throw new Error('client id 不一致');
-  if (!text.includes("'settings.section'")) throw new Error('未注册设置分区');
-  return '通过';
+await check('网页控制台静态资源', () => {
+  for (const rel of ['webpanel/index.html', 'webpanel/app.js', 'webpanel/style.css', 'webpanel/meteors.js']) {
+    if (!existsSync(join(root, rel))) throw new Error(`缺少面板文件 ${rel}`);
+  }
+  const html = readFileSync(join(root, 'webpanel', 'index.html'), 'utf8');
+  if (!html.includes('id="setup-form"')) throw new Error('缺少首次设置密码页面');
+  if (!html.includes('/app.js')) throw new Error('index.html 未引入 app.js');
+  if (!html.includes('/meteors.js')) throw new Error('index.html 未引入流星特效');
+  const css = readFileSync(join(root, 'webpanel', 'style.css'), 'utf8');
+  if (!css.includes('#meteors')) throw new Error('样式缺少流星画布定义');
+  if (!css.includes('.tab::before')) throw new Error('样式缺少标签悬停高亮');
+  const server = readFileSync(join(root, 'lib', 'webpanel.js'), 'utf8');
+  if (!server.includes('meteors\\.js')) throw new Error('静态资源白名单未放行 meteors.js');
+  return 'index.html + app.js + style.css + meteors.js';
 });
 
 await check('独立面板与密码', () => {
-  for (const rel of ['webpanel/index.html', 'webpanel/app.js', 'webpanel/style.css']) {
-    if (!existsSync(join(root, rel))) throw new Error(`缺少面板文件 ${rel}`);
-  }
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   if (!pkg.files.includes('webpanel')) throw new Error('package.json files 未包含 webpanel');
   const auth = readFileSync(join(root, 'lib', 'auth.js'), 'utf8');
   if (!auth.includes('checkPasswordPolicy')) throw new Error('缺少密码策略校验');
   if (!auth.includes('setup({')) throw new Error('缺少首次初始化流程');
   if (auth.includes('DEFAULT_HASHES')) throw new Error('仍内置默认密码');
+  if (auth.includes('operator')) throw new Error('仍残留双账户（operator）逻辑');
   if (auth.includes('xujianan1029') || /['"]Linux['"]/u.test(auth)) throw new Error('源码中出现明文密码');
   const panel = readFileSync(join(root, 'lib', 'webpanel.js'), 'utf8');
   if (!panel.includes("'/api/qqg/setup'")) throw new Error('缺少首次设置密码接口');
-  const html = readFileSync(join(root, 'webpanel', 'index.html'), 'utf8');
-  if (!html.includes('id="setup-form"')) throw new Error('缺少首次设置密码页面');
-  return '首次设密 + 字母数字策略';
+  if (panel.includes('operatorPassword')) throw new Error('面板仍接收双密码字段');
+  return '单账户首次设密 + 字母数字策略';
 });
 
 for (const r of results) {
