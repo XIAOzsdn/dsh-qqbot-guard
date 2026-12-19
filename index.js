@@ -807,8 +807,8 @@ function createRuntime(ctx, config, logger) {
   runtime.disposeRecharge = () => { try { clearInterval(rechargeTimer); } catch { /* ignore */ } };
 
   /**
-   * 向所有已管理的群广播通知；可选 @ 面板里设置的通知对象。
-   * forceMention=true 时不限制角色（安全告警必须叫到人）。
+   * 向所有已管理的群广播通知；可选 @ 设置里配置的安全告警通知对象。
+   * forceMention=true 时必须 @ 到人（安全告警不能只发文本）。
    */
   const broadcast = (lines, info = {}) => {
     const client = runtime.getClient();
@@ -820,11 +820,11 @@ function createRuntime(ctx, config, logger) {
     const notifyUid = String(settings.panel.notifyOpenid || '').trim();
     const forceMention = info?.forceMention === true;
     void (async () => {
-      // @ 默认仅对普通管理员生效；有 openid 时要求昵称与 openid 同时匹配。
-      // 没填 openid 时按昵称匹配：群内该昵称唯一才会 @，同名则不猜。
+      // 只有安全告警才 @ 人：有 QQ 号时要求昵称与 QQ 号同时匹配，
+      // 没填 QQ 号时按昵称匹配，群内该昵称唯一才会 @，同名则不猜。
       let apiVerified;
       const resolveTarget = async (gid) => {
-        if (!forceMention && info?.role !== 'operator') return '';
+        if (!forceMention) return '';
         if (!notifyName) return '';
         if (notifyUid) {
           const member = store.findMemberByUidAndName(gid, notifyUid, notifyName);
@@ -867,18 +867,6 @@ function createRuntime(ctx, config, logger) {
     return { queued: true, groups: groups.length, notifyName };
   };
   runtime.broadcast = broadcast;
-
-  runtime.notifySettingsChange = (info) => {
-    const roleLabel = info?.role === 'admin' ? '最高管理员' : '普通管理员';
-    const lines = [
-      '【设置变更通知】',
-      `操作者：${roleLabel}`,
-      `时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
-      info?.ip ? `来源：${info.ip}` : '',
-      ...(Array.isArray(info?.summary) ? info.summary : []),
-    ].filter(Boolean).join('\n').slice(0, LIMITS.notifyMaxChars);
-    return broadcast(lines, { ...info, okText: '已发送设置变更通知' });
-  };
 
   /** 信任成员触发感情牌夹带指令：通告所有群，并 @ 面板设置的通知对象（不禁言） */
   runtime.notifyTrustedAbuse = (info) => {
