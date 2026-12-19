@@ -168,7 +168,7 @@ git diff main upstream/main --stat
 - 成员台账：记录机器人见过的成员（入群申请、群消息）
 - 成员搜索：昵称 / QQ 号
 - 禁言 / 解除禁言 / 移出群聊
-- **NapCat 成员目录（v1.2.6 新增，v1.6.4 起为唯一连接方式）**：插件通过 OneBot v11 拉取完整花名册。默认已启用（`napcat.enabled = true`；默认协议端共用的地址：Lagrange 常见模板 `ws://127.0.0.1:8081`，实际取 `appsettings.json → Implementations → ForwardWebSocket`；NapCat / LLOneBot `ws://127.0.0.1:3001`），启动时连不上会自动读取协议端配置并回填端口 / token，也可以在「设置 → 协议端连接」点「自动探测」手动触发。插件会调用 `get_group_list` 与 `get_group_member_list`（默认带 `no_cache: true`，绕过协议端缓存、直接向服务器拉取），把完整花名册和真实 QQ 号合并进成员列表：
+- **NapCat 成员目录（v1.2.6 新增，v1.6.4 起为唯一连接方式）**：插件通过 OneBot v11 拉取完整花名册。默认已启用（`napcat.enabled = true`；默认协议端共用的地址：Lagrange 常见模板 `ws://127.0.0.1:8081`，实际取 `appsettings.json → Implementations → ForwardWebSocket`；NapCat / LLBot `ws://127.0.0.1:3001`），启动时连不上会自动读取协议端配置并回填端口 / token，也可以在「设置 → 协议端连接」点「自动探测」手动触发。插件会调用 `get_group_list` 与 `get_group_member_list`（默认带 `no_cache: true`，绕过协议端缓存、直接向服务器拉取），把完整花名册和真实 QQ 号合并进成员列表：
   - v1.6.4 起群标识本身就是 QQ 群号，默认**恒等映射**（v1.7.3 修正，此前还要按群名去猜，猜不到就同步不了）；历史遗留的 32 位 openid 群仍可在「手动群映射」里一行填 `旧群 openid = QQ 群号`
   - 成员列表新增 QQ 号与来源（本地台账 / 协议端花名册 / 两者合并），支持按 QQ 号搜索
   - 「同步花名册」按钮可手动刷新；打开成员页时按缓存时长自动同步
@@ -415,9 +415,9 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 
 > **v1.6.4 重大变更**：官方 QQBot（AppID / AppSecret）连接已**彻底移除**，插件只通过普通 QQ 账号（OneBot v11 协议端）工作；设置里不再有 AppID/AppSecret 字段。旧配置文件里的这两个键会被忽略。
 >
-> **v1.7.4 变更**：协议端支持在面板里切换 NapCat / LLOneBot / go-cqhttp / 自定义。
+> **v1.7.4 变更**：协议端支持在面板里切换 NapCat / LLBot / go-cqhttp / 自定义。
 >
-> **v1.7.14 变更**：默认协议端改为 **LLOneBot**（正向 WS `ws://127.0.0.1:3001`）。Lagrange.OneBot 列于末位保留：官方 V1 OneBot 分支已停止维护，中央 SignServer 终止服务，登录须由自建或第三方 SignServer 提供签名。
+> **v1.7.14 变更**：默认协议端改为 **LLBot**（正向 WS `ws://127.0.0.1:3001`）。Lagrange.OneBot 列于末位保留：官方 V1 OneBot 分支已停止维护，中央 SignServer 终止服务，登录须由自建或第三方 SignServer 提供签名。
 
 用**普通 QQ 账号**（OneBot v11 协议端）管理群，限制少很多：
 
@@ -433,7 +433,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 
 | 类型 | 登录持久性 | 是否需 QQ 客户端 | 默认地址 | 说明 |
 |---|---|---|---|---|
-| **LLOneBot（默认）** | 中：跟随 QQ 客户端登录态 | 是 | `ws://127.0.0.1:3001` | QQNT 插件，接入简单、签名随 QQ 客户端自带；QQ 退出/更新后需重新登录 |
+| **LLBot（Lucky Lillia Bot，原名 LLOneBot）** | 中：跟随 QQ 客户端登录态 | 是 | `ws://127.0.0.1:3001` | WebUI 默认 `http://127.0.0.1:3080`；OneBot v11 需在 WebUI 启用「WebSocket 服务端（正向）」，端口与插件地址一致；签名随 QQ 客户端自带 |
 | NapCat | 中：需 `quickLogin` 缓存才能免扫码 | 否（Shell 无头版） | `ws://127.0.0.1:3001` | 功能全，但缓存失效后要重新登录 QQ |
 | go-cqhttp | — | 否 | `ws://127.0.0.1:6700` | 老牌实现，已停止维护 |
 | 自定义 | 取决于实现 | 取决于实现 | 自行填写 | 任意兼容 OneBot v11 的协议端 |
@@ -449,7 +449,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
     "wsUrl": "ws://127.0.0.1:3001",       // 留空则套用常见默认；Lagrange 会读取 appsettings.json → Implementations → ForwardWebSocket 自动校正（反向/HttpPost 的端口是对端地址，不采用）
     "token": "",                           // 协议端设了 access_token 才填
     "keepAlive": true,                     // 保活巡检：假死/掉线自动处理
-    "autoRelogin": true,                   // NapCat/LLOneBot 掉线后用 WebUI 快速登录静默重登
+    "autoRelogin": true,                   // NapCat/LLBot 掉线后用 WebUI 快速登录静默重登
     "maxAutoStarts": 5,                    // 每天最多自动拉起协议端次数（0=禁止，按自然日重置）
     "wsUrlByBackend": { "lagrange": "", "napcat": "", "llonebot": "", "gocqhttp": "", "custom": "" },
     "startCommandByBackend": { "lagrange": "", "napcat": "", "llonebot": "", "gocqhttp": "", "custom": "" }
@@ -559,7 +559,7 @@ npm run doctor
 | dsh | ≥ 0.2.0-rc.2 |
 | Node.js | ≥ 24.9.0 |
 | 包管理器 | pnpm（dsh 插件安装需要） |
-| QQ 协议端 | **必需**：已安装 OneBot v11 实现并启用正向 WebSocket（ForwardWebSocket）。默认 **LLOneBot**，正向 WS 默认 `ws://127.0.0.1:3001`；NapCat / go-cqhttp / 自定义可切换。Lagrange.OneBot 列于末位保留，但官方 V1 OneBot 分支已停止维护，登录依赖自建或第三方 SignServer |
+| QQ 协议端 | **必需**：已安装 OneBot v11 实现并启用正向 WebSocket（ForwardWebSocket）。默认 **LLBot**，正向 WS 默认 `ws://127.0.0.1:3001`；NapCat / go-cqhttp / 自定义可切换。Lagrange.OneBot 列于末位保留，但官方 V1 OneBot 分支已停止维护，登录依赖自建或第三方 SignServer |
 | QQ 账号 | 在目标群里是群主/管理员（禁言、踢人、真·群公告都需要权限），且**不要同时在其它 QQ 客户端登录** |
 
 安装 pnpm（任选其一）：
@@ -583,9 +583,9 @@ corepack prepare pnpm@latest --activate
 1. 环境：node -v ≥ 24.9.0，dsh --version ≥ 0.2.0-rc.2；缺 pnpm 则 npm install -g pnpm。
 2. 下载：git clone --depth 1 https://github.com/XIAOzsdn/dsh-qqbot-guard.git（无 git 则下载 main 分支 ZIP 解压），然后 npm install --no-audit --no-fund。
 3. 校验：npm run validate && npm run doctor，必须全部通过；失败立即停止，给出失败项与修复命令。
-4. OneBot v11 协议检测：只判断本机是否已安装协议端（LLOneBot / NapCat / go-cqhttp 任一即可，优先 LLOneBot），不读端口、不改协议端配置。
+4. OneBot v11 协议检测：只判断本机是否已安装协议端（LLBot / NapCat / go-cqhttp 任一即可，优先 LLBot），不读端口、不改协议端配置。
    - 已安装：记录类型，继续第 5 步。
-   - 未安装：告知「未检测到 OneBot v11 协议端，插件暂不可用」，给出 LLOneBot 下载地址，然后继续第 5 步。
+   - 未安装：告知「未检测到 OneBot v11 协议端，插件暂不可用」，给出 LLBot 下载地址，然后继续第 5 步。
    - 不要推荐 Lagrange.OneBot：官方 V1 OneBot 分支已停止维护且中央 SignServer 终止。未部署签名服务时进程启动数秒即退出；仅当用户明确要求时说明需自建或接入第三方 SignServer。
 
 5. 首次部署：dsh plugin --profile web add "<插件绝对路径>"，重启 dsh web；界面语言默认简体中文，不要改动其它插件配置，不要删除数据。
@@ -597,7 +597,7 @@ corepack prepare pnpm@latest --activate
 
 AI 安装完成后，你需要手动完成两件事：
 
-1. 「设置 → QQ 账号登录」完成登录：LLOneBot / NapCat 扫协议端 WebUI 二维码或使用快速登录；选 Lagrange 时才点「扫码登录（获取二维码）」。
+1. 「设置 → QQ 账号登录」完成登录：LLBot / NapCat 扫协议端 WebUI 二维码或使用快速登录；选 Lagrange 时才点「扫码登录（获取二维码）」。
 2. 「设置 → 协议端连接」点「检查协议端状态」，看到「连接：已建立」即可。该 QQ 号不要同时在其它 QQ 客户端登录。
 
 ---
@@ -694,14 +694,14 @@ v1.6.4 起插件只走 OneBot v11，`get_group_member_list`（带 `no_cache: tru
 
 | 参数 | 常见值 | 去哪里找 |
 |---|---|---|
-| WebSocket 地址 | `ws://127.0.0.1:3001`（LLOneBot / NapCat 默认）<br>`ws://127.0.0.1:6700`（go-cqhttp）<br>`ws://127.0.0.1:8081`（Lagrange 常见模板） | 协议端配置的 `onebot11_<登录QQ>.json` → `websocketServers[].port`（Lagrange 看 `appsettings.json → Implementations → ForwardWebSocket`） |
+| WebSocket 地址 | `ws://127.0.0.1:3001`（LLBot / NapCat 默认）<br>`ws://127.0.0.1:6700`（go-cqhttp）<br>`ws://127.0.0.1:8081`（Lagrange 常见模板） | 协议端配置的 `onebot11_<登录QQ>.json` → `websocketServers[].port`（Lagrange 看 `appsettings.json → Implementations → ForwardWebSocket`） |
 | Token | 留空（未开鉴权）或配置里的原值 | 同一个文件 → `websocketServers[].token` |
 | 群映射（可选） | 每行 `群号 = QQ 群号`<br>例：`123456789 = 123456789` | v1.6.4 起群号即 QQ 群号，**通常无需填写**（恒等映射）；只有历史遗留的 openid 群才需要 |
 
 操作步骤：
 
 1. 打开「设置 → QQ 群管家 → NapCat 成员目录」。
-2. 点 **自动探测**：插件会扫描 `~/napcat/napcat/config`、`C:\napcat\napcat\config`、`~/NapCat/config`、`~/LLOneBot/data/config` 等目录里的 `onebot11*.json`，逐个试连，找到就自动回填地址与 token。
+2. 点 **自动探测**：插件会扫描 `~/napcat/napcat/config`、`C:\napcat\napcat\config`、`~/NapCat/config`、`~/LLBot/data/config` 等目录里的 `onebot11*.json`，逐个试连，找到就自动回填地址与 token。
 3. 点 **测试连接**，看到「已连接：昵称（QQ），协议端可见 N 个群」即可。
 4. 打开「群与成员」页，点 **同步花名册**；成员列表会出现 QQ 号、入群时间、角色，来源列会标注「官方+NapCat」或「NapCat 花名册」。
 5. 按 QQ 号禁言 / 移出：直接点该成员对应的按钮即可，全部走协议端执行。
