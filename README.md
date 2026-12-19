@@ -604,36 +604,48 @@ AI 安装完成后，你需要手动完成两件事：
 
 ### AI 一键填写手动连接参数（可选，v1.7.16 新增）
 
-不需要改任何代码。协议端参数全部可手填，把下面这段提示词发给 Trae / dsh 里的 AI 助手，它会读取本机真实配置，直接把「完全手动模式」的字段填好并完成连接。
+不改代码。把下面这段发给 AI，它读本机真实配置，把「完全手动模式」填好并连接。
 
 ```text
-为 dsh-qqbot-guard 完成「完全手动模式」连接配置。只读本机文件与进程，不联网上传任何数据，不修改协议端自身配置。
+读取本机协议端真实配置，填写 dsh-qqbot-guard 的「完全手动模式」。只读本地文件，不改协议端配置，不上传数据。
 
-1. 识别协议端：列出本机已运行的协议端进程，确认可执行文件绝对路径。
-   - LLBot（Lucky Lillia Bot，原名 LLOneBot）：进程 llbot / LLBot / LuckyLilliaBot，程序 llbot.exe
-   - NapCat：进程 napcat / NapCatWinBootMain；go-cqhttp：进程 gocqhttp
-   - 找不到进程就按安装目录扫描，输出命中路径；仍未命中则直接问我协议端安装目录。
+一、找协议端路径（进程优先，找不到再扫安装目录）
+- LLBot（原名 LLOneBot）：进程 llbot / LLBot / LuckyLilliaBot，程序 llbot.exe
+- NapCat：进程 napcat / NapCatWinBootMain / napcat.exe
+- go-cqhttp：进程 gocqhttp
+输出可执行文件绝对路径，例如 C:\LLBot\llbot.exe。
 
-2. 读取正向 WebSocket 参数（必须与协议端当前配置一致）：
-   - LLBot / LLOneBot：读 data/config/onebot11*.json，取 enableWs 与 wsPort（或 network.websocketServers[].port）与 token
-   - NapCat：读 config/onebot11_<QQ号>.json，取 network.websocketServers[] 中 enable 的 port 与 token
-   - 若配置里没有启用的正向 WS，先告诉我该开哪个开关，不要自己改协议端配置。
+二、读正向 WebSocket 端口与 Token（取实际值，不要用默认值）
+- LLBot：<安装目录>/data/config/onebot11_<QQ号>.json → enableWs、wsPort、token
+- NapCat：<安装目录>/config/onebot11_<QQ号>.json → network.websocketServers[] 中 enable=true 的 port、token
+- 若没有启用的正向 WS：告诉我打开哪个配置项，不要自己改。
 
-3. 读取 WebUI 参数：
-   - LLBot：读 bin/llbot/default_config.json 的 webui.host / webui.port，密码读 data/webui_token.txt
-   - NapCat：读 napcat/config/webui.json 的 port 与 token
+三、读 WebUI 地址
+- LLBot：<安装目录>/bin/llbot/default_config.json → webui.host、webui.port；密码在 <安装目录>/bin/llbot/data/webui_token.txt
+- NapCat：<安装目录>/napcat/config/webui.json → port、token
 
-4. 输出一张对照表（字段 / 值 / 来源文件），字段固定为：
-   WebSocket 主机、WebSocket 端口、WebSocket 路径、Token、协议端可执行文件路径、启动参数、WebUI 主机、WebUI 端口。
-   端口与 Token 必须来自第 2、3 步读到的真实值，不要写默认值凑数。
+四、填面板（位置要精确到这一层）
+打开面板 → 左侧「设置」→ 找到「协议端连接」卡片 → 勾选「完全手动模式」→ 依次填写：
+1. WebSocket 主机（如 127.0.0.1）
+2. WebSocket 端口（第二步读到的端口）
+3. WebSocket 路径（一般为空）
+4. Token（第二步读到的 token，空则留空）
+5. 协议端可执行文件路径（第一步的绝对路径，只填路径）
+6. 启动参数（可留空；有则如 --port 3001）
+7. WebUI 主机（第三步的 host）
+8. WebUI 端口（第三步的 port）
+填完即已自动保存，再点同一卡片里的「手动连接」。
 
-5. 填面板：打开「设置 → 协议端连接」，勾选「完全手动模式」，按第 4 步逐项填好（路径填纯可执行文件路径，参数单独填在启动参数），保存后点「手动连接」。
-   若面板不可操作，就把第 4 步的字段名与值按 settings 的 napcat 字段格式输出给我，由我自己粘贴。
+五、失败怎么改（按返回文字对号入座）
+- 「端口不可连」：协议端没启动，或没启用正向 WS，或第二步端口与插件填的不一致 → 回到第二步核对端口后重填第 2 项。
+- 「连接失败：…」：Token 不对 → 回到第二步核对 token 后重填第 4 项。
+- 「WebUI 不可达」：只影响扫码，不影响连接；要扫码就改第 7、8 项为第三步读到的值。
+- 找不到配置文件：把协议端安装目录告诉我，我按目录再扫一次。
 
-6. 结果判定：手动连接返回成功即完成；返回「端口不可连」说明协议端未启用正向 WS 或端口不符，回到第 2 步核对并给出具体要改的项。
+输出一张表：字段名 / 填的值 / 来源文件（路径 + 字段名），不超过 10 行。
 ```
 
-> 该提示词只做三件事：**找到协议端**、**读出它真实的端口与 Token**、**把值填进完全手动模式**。失败时它会明确指出是哪一项不符，不会再让你去猜端口。
+> 关键：端口与 Token 一律取协议端配置里的真实值；面板位置固定在「设置 → 协议端连接 → 完全手动模式」。
 
 ---
 
