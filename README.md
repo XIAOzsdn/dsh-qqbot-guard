@@ -9,6 +9,35 @@
 
 ---
 
+## 衍生项目声明（重要）
+
+本项目是**对 [zaofan-make/dsh-qqbot](https://github.com/zaofan-make/dsh-qqbot) 的重写衍生版本（derivative rewrite）**，不是原版官方仓库，也不是在原仓库上直接提交的分支，未获得原作者的官方背书或联合署名。
+
+| 项目 | 地址 / 说明 |
+|---|---|
+| 上游原版 | [https://github.com/zaofan-make/dsh-qqbot](https://github.com/zaofan-make/dsh-qqbot) |
+| 上游分支 | `main`（本次重写基于原版公开源码） |
+| 本仓库 | [https://github.com/XIAOzsdn/dsh-qqbot-guard](https://github.com/XIAOzsdn/dsh-qqbot-guard) |
+| 本版标签 | `v1.7.16` |
+| 关系 | 保留原版群管理核心能力，移除原版 AI 会话 / 表情包 / 语音模块，对架构、面板、依赖与资源占用重写 |
+| 版权 | 原版版权归原作者 `zaofan-make` 所有，本仓库以其公开源码为基础衍生，遵循同一许可证（MIT） |
+
+- 本项目**不声明**对原版名称、标识、文档内容的任何权利；如原版文档表述与本仓库重复，其权利仍归原作者。
+- 使用、分发或二次修改本项目时，请同时遵守原版仓库的许可证与使用条款。
+- 若原作者认为本仓库存在署名、许可或表述不当，请通过仓库 Issue 联系，我会立即调整或下架相关内容。
+
+### 与上游同步
+
+本仓库不自动跟随上游更新。手动对比或同步原版：
+
+```bash
+git remote add upstream https://github.com/zaofan-make/dsh-qqbot.git
+git fetch upstream
+git diff main upstream/main --stat
+```
+
+---
+
 ## 能做什么
 
 | 能力 | 说明 |
@@ -23,6 +52,20 @@
 | 可选 AI 辅助 | 默认关闭：违规补判、入群审批、答题判卷、自然语言指令解析；有超时、并发、限流与缓存 |
 
 默认**不发任何模型请求**；不依赖原生模块，无需编译工具链。完整边界与普通成员可用范围见 [COMMANDS.md](./COMMANDS.md)。
+
+### 与原版 dsh-qqbot 的差异（摘要）
+
+| 维度 | 原版 `dsh-qqbot` | 本版 `dsh-qqbot-guard` |
+|---|---|---|
+| 定位 | 综合 QQ 机器人（AI 对话 + 多种媒体能力 + 群管理） | 以群管理为主，可选轻量 AI 辅助 |
+| AI | 依赖 AI 会话 / 模型调用 | **可选、默认关闭**：违规补判、入群审批、答题判卷、指令解析 |
+| 聊天回复 | 有 | 可选（仅非信任成员 @机器人 时的受控闲聊） |
+| 表情包 / 图片 / 语音 | 有相关模块与依赖 | 表情包与语音移除；图片仅用于可选的违规识别 |
+| Web 面板 | 大型内置设置页 | 精简设置页 + 独立局域网控制台（双密码分权） |
+| 依赖 | 依赖链较重 | 零原生模块，仅 `@deepseek-ai/schemastery`（宿主提供 cordis） |
+| 资源 | 轮询与定时器较多 | 单条 WebSocket、单个公告调度器、状态合并写盘、硬上限缓存 |
+
+> 原版完整功能说明请以 [上游仓库](https://github.com/zaofan-make/dsh-qqbot) 为准；本表仅说明差异，不替代原版文档。
 
 ---
 
@@ -178,14 +221,10 @@ npm test           # 单元与集成测试
 
 ---
 
-## 项目来源
+## 许可证与署名
 
-本仓库是从 [zaofan-make/dsh-qqbot](https://github.com/zaofan-make/dsh-qqbot) 重写的衍生版本，不是原版官方仓库。保留其群管理核心能力，移除 AI 会话 / 表情包 / 语音模块，改为默认关闭的可选 AI 辅助。
+- 本项目：**MIT**，见 [LICENSE](./LICENSE)
+- 上游原版：`zaofan-make/dsh-qqbot`，版权归原作者所有；本项目基于其公开源码重写衍生，遵循同一许可证
+- 原版文档、名称与标识的权利归原作者；本仓库文档仅描述自身实现，不主张对原版内容的任何权利
 
-```bash
-git remote add upstream https://github.com/zaofan-make/dsh-qqbot.git
-git fetch upstream
-git diff main upstream/main --stat
-```
-
-> 原版版权归原作者 `zaofan-make` 所有，请同时遵守原版仓库许可证与使用条款。
+> 再次提示：本仓库为衍生项目，不是原版官方仓库。分发或商用前请自行确认上游许可证与使用条款。
