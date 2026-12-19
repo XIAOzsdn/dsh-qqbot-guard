@@ -1549,7 +1549,7 @@ function renderSettings(el) {
         <label class="check"><input id="s-napcat-autostart" type="checkbox" ${napcat.autoStart ? 'checked' : ''} ${disabledAttr(ro)}>协议端没运行就自动启动</label>
         <label class="field" style="max-width:200px"><span>每天最多自动启动次数（0 = 不自动）</span><input id="s-napcat-maxstarts" type="number" min="0" max="20" value="${Number(napcat.maxAutoStarts) || 0}" ${disabledAttr(ro)}></label>
       </div>
-      <label class="field" style="margin-top:8px"><span>启动命令（协议端可执行文件的绝对路径；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(((napcat.startCommandByBackend || {})[napcat.backend || 'llonebot']) || napcat.startCommand || '')}" placeholder="C:\\LLOneBot\\LLOneBot.exe" ${disabledAttr(ro)}></label>
+      <label class="field" style="margin-top:8px"><span>启动命令（协议端可执行文件的绝对路径；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(((napcat.startCommandByBackend || {})[napcat.backend || 'llonebot']) || napcat.startCommand || '')}" placeholder="留空 = 插件自动搜索协议端可执行文件" ${disabledAttr(ro)}></label>
       <div class="row" style="margin-top:6px">
         <button id="s-napcat-start" class="btn">立即启动协议端</button>
         <button id="s-napcat-diag" class="btn">检查协议端状态</button>
@@ -1904,6 +1904,12 @@ function renderSettings(el) {
       return;
     }
     const d = r.data || {};
+    // 启动命令为空时，用插件自动搜索到的协议端可执行文件填入（保存后生效）
+    const cmdInput = $('s-napcat-cmd');
+    if (cmdInput && !cmdInput.value.trim() && d.detectedCommand) {
+      cmdInput.value = d.detectedCommand;
+      if (out) out.textContent = `已自动识别启动命令：${d.detectedCommand}（保存后生效）`;
+    }
     const proc = d.processRunning
       ? `运行中（PID ${d.processPid || '-'}${d.processName ? ' · ' + d.processName : ''}）`
       : '未运行';
