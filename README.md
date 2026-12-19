@@ -3,7 +3,7 @@
 > 只做群管理：违规防护、入群审批、入群欢迎、入群答题、观察期、公告发布与管理。  
 > 默认不聊天；可选的「普通用户 AI 通道」只在非信任成员 @机器人 时提供受控的轻量闲聊，管理操作一律拦截。
 
-- 当前版本：**v1.7.14**
+- 当前版本：**v1.7.15**
 - 更新记录：**[CHANGELOG.md](./CHANGELOG.md)**
 - 指令集与普通用户边界：**[COMMANDS.md](./COMMANDS.md)**
 - 本仓库默认分支：**`main`**
@@ -23,7 +23,7 @@
 | 上游原版分支 | `main`（本次重写基于上传包 `dsh-qqbot-main.zip` 的源码） |
 | 本仓库 | [https://github.com/XIAOzsdn/dsh-qqbot-guard](https://github.com/XIAOzsdn/dsh-qqbot-guard) |
 | 本仓库默认分支 | `main` |
-| 本版标签 | `v1.7.14` |
+| 本版标签 | `v1.7.15` |
 | 关系 | 保留原版核心群管理能力，移除原版的 AI 会话/表情包/语音模块，改为可选、可关停的 AI 辅助，并对架构、面板、依赖和资源占用做重写 |
 
 ### 与上游同步
@@ -415,7 +415,9 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 
 > **v1.6.4 重大变更**：官方 QQBot（AppID / AppSecret）连接已**彻底移除**，插件只通过普通 QQ 账号（OneBot v11 协议端）工作；设置里不再有 AppID/AppSecret 字段。旧配置文件里的这两个键会被忽略。
 >
-> **v1.7.4 变更**：协议端**默认改为 Lagrange.OneBot**（纯协议、keystore 持久登录），并支持在面板里切换 NapCat / LLOneBot / go-cqhttp / 自定义。
+> **v1.7.4 变更**：协议端支持在面板里切换 NapCat / LLOneBot / go-cqhttp / 自定义。
+>
+> **v1.7.15 变更**：默认协议端改为 **LLOneBot**。Lagrange.OneBot 官方已停止对 OneBot 版本的维护（主线转向 V2 / Milky，中央 SignServer 已终止），仍保留在列表末位可用，但需自备签名服务、需要专业能力。
 
 用**普通 QQ 账号**（OneBot v11 协议端）管理群，限制少很多：
 
@@ -431,11 +433,11 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 
 | 类型 | 登录持久性 | 是否需 QQ 客户端 | 默认地址 | 说明 |
 |---|---|---|---|---|
-| **Lagrange.OneBot（默认）** | 高：本地 `keystore.json`，掉线自动复用缓存重登 | 否 | `ws://127.0.0.1:8081`（常见模板） | 纯协议实现，长期挂机最省心；需配置签名服务器。插件连接 Lagrange 监听的 **ForwardWebSocket**（以 `appsettings.json → Implementations → ForwardWebSocket` 为准）。注意 `ReverseWebSocket` / `HttpPost` 配置里的端口是**对端（框架/服务）**地址，不是 Lagrange 监听端口，不能用于连接；`ForwardWebSocket` 与 `ReverseWebSocket` 通常建议同一时间只启用一个 |
+| **LLOneBot（默认）** | 中：跟随 QQ 客户端登录态 | 是 | `ws://127.0.0.1:3001` | QQNT 插件，接入简单、签名随 QQ 客户端自带；QQ 退出/更新后需重新登录 |
 | NapCat | 中：需 `quickLogin` 缓存才能免扫码 | 否（Shell 无头版） | `ws://127.0.0.1:3001` | 功能全，但缓存失效后要重新登录 QQ |
-| LLOneBot | 中：跟随 QQ 客户端登录态 | 是 | `ws://127.0.0.1:3001` | QQ 退出/更新后需重新登录 |
 | go-cqhttp | — | 否 | `ws://127.0.0.1:6700` | 老牌实现，已停止维护 |
 | 自定义 | 取决于实现 | 取决于实现 | 自行填写 | 任意兼容 OneBot v11 的协议端 |
+| Lagrange.OneBot（列表末位） | 高：本地 `keystore.json`（但需自备签名服务） | 否 | `ws://127.0.0.1:8081`（常见模板） | **官方已停止对 OneBot 版本的维护**（主线转向 V2 / Milky，中央 SignServer 已终止）。仍可继续使用，只是需要具备专业能力：自建签名服务或接入第三方 SignServer，否则启动数秒后即因 `MagicSigner` 不可用而退出。插件连接它监听的 **ForwardWebSocket**（以 `appsettings.json → Implementations → ForwardWebSocket` 为准）；`ReverseWebSocket` / `HttpPost` 里的端口是**对端（框架/服务）**地址，不能用于连接 |
 
 **配置**（设置 → 协议端连接）：
 
@@ -443,8 +445,8 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 {
   "napcat": {
     "enabled": true,
-    "backend": "lagrange",                // lagrange | napcat | llonebot | gocqhttp | custom
-    "wsUrl": "ws://127.0.0.1:8081",       // 留空则套用常见默认；Lagrange 会读取 appsettings.json → Implementations → ForwardWebSocket 自动校正（反向/HttpPost 的端口是对端地址，不采用）
+    "backend": "llonebot",                // llonebot（默认）| napcat | gocqhttp | custom | lagrange
+    "wsUrl": "ws://127.0.0.1:3001",       // 留空则套用常见默认；Lagrange 会读取 appsettings.json → Implementations → ForwardWebSocket 自动校正（反向/HttpPost 的端口是对端地址，不采用）
     "token": "",                           // 协议端设了 access_token 才填
     "keepAlive": true,                     // 保活巡检：假死/掉线自动处理
     "autoRelogin": true,                   // NapCat/LLOneBot 掉线后用 WebUI 快速登录静默重登
@@ -557,7 +559,7 @@ npm run doctor
 | dsh | ≥ 0.2.0-rc.2 |
 | Node.js | ≥ 24.9.0 |
 | 包管理器 | pnpm（dsh 插件安装需要） |
-| QQ 协议端 | **必需**：已安装 OneBot v11 实现（推荐 Lagrange.OneBot，NapCat / LLOneBot 亦可），并启用正向 WebSocket（ForwardWebSocket）。只启用 ReverseWebSocket / HttpPost 时插件无法连接，端口以协议端自身配置为准 |
+| QQ 协议端 | **必需**：已安装 OneBot v11 实现（默认推荐 **LLOneBot**，正向 WS 默认 `ws://127.0.0.1:3001`），并启用正向 WebSocket（ForwardWebSocket）。NapCat / go-cqhttp / 自定义同样可切换。Lagrange.OneBot 官方已停止 OneBot 版本维护，仍可选但需自备签名服务 |
 | QQ 账号 | 在目标群里是群主/管理员（禁言、踢人、真·群公告都需要权限），且**不要同时在其它 QQ 客户端登录** |
 
 安装 pnpm（任选其一）：
@@ -581,19 +583,21 @@ corepack prepare pnpm@latest --activate
 1. 环境：node -v ≥ 24.9.0，dsh --version ≥ 0.2.0-rc.2；缺 pnpm 则 npm install -g pnpm。
 2. 下载：git clone --depth 1 https://github.com/XIAOzsdn/dsh-qqbot-guard.git（无 git 则下载 main 分支 ZIP 解压），然后 npm install --no-audit --no-fund。
 3. 校验：npm run validate && npm run doctor，必须全部通过；失败立即停止，给出失败项与修复命令。
-4. OneBot v11 协议检测：只判断本机是否已安装协议端（Lagrange.OneBot / NapCat / LLOneBot 任一即可），不读端口、不改协议端配置。
+4. OneBot v11 协议检测：只判断本机是否已安装协议端（LLOneBot / NapCat / go-cqhttp 任一即可，优先 LLOneBot），不读端口、不改协议端配置。
    - 已安装：记录类型，继续第 5 步。
-   - 未安装：告知「未检测到 OneBot v11 协议端，插件暂不可用」，给出 Lagrange.OneBot 下载地址，然后继续第 5 步。
+   - 未安装：告知「未检测到 OneBot v11 协议端，插件暂不可用」，给出 LLOneBot 下载地址，然后继续第 5 步。
+   - 不要推荐 Lagrange.OneBot：官方已停止对 OneBot 版本的维护（中央 SignServer 已终止），未自建签名服务会启动数秒后退出；用户明确要求时才说明需自备签名服务。
+
 5. 首次部署：dsh plugin --profile web add "<插件绝对路径>"，重启 dsh web；界面语言默认简体中文，不要改动其它插件配置，不要删除数据。
 
-结束后只输出不超过 5 行摘要：安装结果、校验结果、协议端是否已安装、面板入口、下一步（扫码登录 + 确认连接已建立）。
+结束后只输出不超过 5 行摘要：安装结果、校验结果、协议端是否已安装、面板入口、下一步（登录 + 确认连接已建立）。
 ```
 
 > 三条红线：**环境版本达标**、**validate + doctor 必须通过**、**协议端已安装且提供 OneBot v11 接口**。AI 失败时按它给出的修复命令继续，不要跳过校验。
 
 AI 安装完成后，你需要手动完成两件事：
 
-1. 「设置 → QQ 账号登录」完成登录：Lagrange 点「扫码登录（获取二维码）」后用手机 QQ 扫码；NapCat / LLOneBot 可扫协议端 WebUI 二维码或使用快速登录。
+1. 「设置 → QQ 账号登录」完成登录：LLOneBot / NapCat 扫协议端 WebUI 二维码或使用快速登录；选 Lagrange 时才点「扫码登录（获取二维码）」。
 2. 「设置 → 协议端连接」点「检查协议端状态」，看到「连接：已建立」即可。该 QQ 号不要同时在其它 QQ 客户端登录。
 
 ---
@@ -690,7 +694,7 @@ v1.6.4 起插件只走 OneBot v11，`get_group_member_list`（带 `no_cache: tru
 
 | 参数 | 常见值 | 去哪里找 |
 |---|---|---|
-| WebSocket 地址 | `ws://127.0.0.1:3001`（NapCat）<br>`ws://127.0.0.1:3000`（LLOneBot）<br>`ws://127.0.0.1:6700`（OneBot v11 默认） | 协议端配置的 `onebot11_<登录QQ>.json` → `websocketServers[].port` |
+| WebSocket 地址 | `ws://127.0.0.1:3001`（LLOneBot / NapCat 默认）<br>`ws://127.0.0.1:6700`（go-cqhttp）<br>`ws://127.0.0.1:8081`（Lagrange 常见模板） | 协议端配置的 `onebot11_<登录QQ>.json` → `websocketServers[].port`（Lagrange 看 `appsettings.json → Implementations → ForwardWebSocket`） |
 | Token | 留空（未开鉴权）或配置里的原值 | 同一个文件 → `websocketServers[].token` |
 | 群映射（可选） | 每行 `群号 = QQ 群号`<br>例：`123456789 = 123456789` | v1.6.4 起群号即 QQ 群号，**通常无需填写**（恒等映射）；只有历史遗留的 openid 群才需要 |
 
