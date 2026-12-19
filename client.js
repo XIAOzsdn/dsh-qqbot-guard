@@ -1754,7 +1754,7 @@ window.__ModuleLoader__.load({
           h(Field, { label: '协议端 WebUI 地址', hint: '协议端 WebUI 默认 http://127.0.0.1:6099' },
             h(TextInput, {
               value: cfg.webuiUrl || '',
-              placeholder: '留空自动读取协议端 webui.json（LLOneBot 常见 3080 / NapCat 常见 6099）',
+              placeholder: '留空自动读取协议端配置（LLBot default_config.json / NapCat webui.json）',
               onChange: function (v) { props.set('napcat.webuiUrl', v); },
             })),
           h(Field, { label: 'WebUI 令牌（可留空）', hint: '留空则按启动命令自动读 webui.json 的 token' },
@@ -2109,7 +2109,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'qqg-card' },
           h('h4', null, '协议端连接（OneBot v11）', h('span', { className: 'qqg-sub' }, '收发消息、群成员花名册、群公告都走这里')),
           h('p', { className: 'qqg-hint' }, '插件以普通 QQ 账号身份工作：消息收发、@、禁言、踢人、全员禁言、真·群公告、入群审批全部通过协议端（NapCat / LLOneBot 的 OneBot v11 WebSocket）完成，不需要 QQ 客户端。'),
-          h('p', { className: 'qqg-hint' }, '默认使用 LLOneBot（QQNT 插件，正向 WebSocket 默认 ws://127.0.0.1:3001），需保持 QQ 客户端登录；NapCat 同为 3001，二选一即可。'),
+          h('p', { className: 'qqg-hint' }, '默认使用 Lucky Lillia Bot（LLBot，原名 LLOneBot）：WebUI 默认 http://127.0.0.1:3080，OneBot v11 需在 WebUI 启用「WebSocket 服务端（正向）」并把端口设为 ws://127.0.0.1:3001（可与插件地址一致）；NapCat 同为 3001，二选一即可。'),
           h('p', { className: 'qqg-hint' }, 'Lagrange.OneBot 列于末位：官方 V1 OneBot 分支已停止维护（主线迁移至 V2 / Milky），中央 SignServer 终止服务。该实现仍可运行，但登录须由自建或第三方 SignServer 提供签名，端口以 appsettings.json → Implementations → ForwardWebSocket 为准（ReverseWebSocket / HttpPost 中的端口为对端地址，非 Lagrange 监听端口）。'),
           h('div', { className: 'qqg-row' },
             h(Check, { checked: !!napcatCfg.enabled, label: '启用成员目录', onChange: function (v) { set('napcat.enabled', v); } }),
@@ -2137,7 +2137,7 @@ window.__ModuleLoader__.load({
                   set('napcat.startCommandByBackend.' + v, cmd);
                 },
                 options: [
-                  { value: 'llonebot', label: 'LLOneBot（QQNT 插件·默认）' },
+                  { value: 'llonebot', label: 'Lucky Lillia Bot（LLBot·原名 LLOneBot·默认）' },
                   { value: 'napcat', label: 'NapCat' },
                   { value: 'gocqhttp', label: 'go-cqhttp' },
                   { value: 'custom', label: '自定义 OneBot v11' },
