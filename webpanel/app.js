@@ -42,6 +42,44 @@ const AI_PRESETS = [
   { id: 'lmstudio', label: '本地 LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', model: 'local-model' },
 ];
 
+/** 协议端预设：取值与后端 napcat.backend 一致；切换类型时联动地址、清空 WebUI 与启动命令 */
+const NAPCAT_BACKENDS = {
+  llonebot: {
+    label: 'Lucky Lillia Bot（LLBot·原名 LLOneBot·默认）',
+    ws: 'ws://127.0.0.1:3001',
+    webui: 'http://127.0.0.1:3080',
+    note: 'WebUI 默认 3080；OneBot v11 需在 WebUI 启用「WebSocket 服务端（正向）」，端口与插件地址一致（常见 3001）',
+  },
+  napcat: {
+    label: 'NapCat',
+    ws: 'ws://127.0.0.1:3001',
+    webui: 'http://127.0.0.1:6099',
+    note: 'QQNT 插件/无头版，正向 WS 默认 3001；WebUI 默认 6099',
+  },
+  gocqhttp: {
+    label: 'go-cqhttp',
+    ws: 'ws://127.0.0.1:6700',
+    webui: '',
+    note: '老牌实现，已停止维护；正向 WS 常见 6700',
+  },
+  custom: {
+    label: '自定义',
+    ws: '',
+    webui: '',
+    note: '自行填写实现 OneBot v11 的地址',
+  },
+  lagrange: {
+    label: 'Lagrange.OneBot（V1 OneBot 分支停止维护）',
+    ws: 'ws://127.0.0.1:8081',
+    webui: '',
+    note: '官方 V1 OneBot 分支停止维护（主线迁移至 V2 / Milky，中央 SignServer 终止）；登录须自建或第三方 SignServer，端口以 appsettings.json → Implementations → ForwardWebSocket 为准',
+  },
+};
+
+function napcatBackendInfo(id) {
+  return NAPCAT_BACKENDS[id] || NAPCAT_BACKENDS.custom;
+}
+
 const $ = (id) => document.getElementById(id);
 const admin = () => state.me?.role === 'admin';
 
@@ -113,6 +151,19 @@ function diff(before, after) {
     return Object.keys(out).length ? out : undefined;
   }
   return before === after ? undefined : after;
+}
+/** 与后端 saveSettings 一致的深合并（对象递归、数组整体替换），用于即时保存后本地更新基线 */
+function mergePatchLocal(base, patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch === undefined ? base : patch;
+  const out = (!base || typeof base !== 'object' || Array.isArray(base)) ? {} : { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    const cur = out[key];
+    const bothPlain = !!value && typeof value === 'object' && !Array.isArray(value)
+      && !!cur && typeof cur === 'object' && !Array.isArray(cur);
+    out[key] = bothPlain ? mergePatchLocal(cur, value) : value;
+  }
+  return out;
 }
 function isBasicPatchClient(patch, prefix = '') {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return false;
@@ -401,7 +452,7 @@ function updateHeader() {
 }
 
 /* ---------------- 保存 ---------------- */
-async function savePatch(patch) {
+async function savePatch(patch, opts = {}) {
   if (!patch || !Object.keys(patch).length) {
     toast('没有需要保存的修改');
     return;
@@ -435,7 +486,12 @@ async function savePatch(patch) {
   } else {
     toast('已保存');
   }
-  await loadBoot();
+  if (opts.reload === false && state.boot?.settings) {
+    // 即时保存：就地更新基线，不整页重渲染，避免冲掉其它区块正在编辑的内容
+    state.boot.settings = mergePatchLocal(state.boot.settings, patch);
+  } else {
+    await loadBoot();
+  }
 }
 
 function summarize(patch, prefix = '', out = []) {
@@ -1506,7 +1562,7 @@ function renderSettings(el) {
       </div>
       <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可（NapCat / LLOneBot 还支持本机登录过的账号一键快速登录）。换号请先在协议端退出登录。</p>
       <div class="grid cols-2" style="margin-top:10px" id="s-login-webui-fields">
-        <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="留空自动读取协议端配置" ${disabledAttr(ro)}></label>
+        <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="${esc(napcatBackendInfo(napcat.backend).webui ? `留空自动读取（默认 ${napcatBackendInfo(napcat.backend).webui}）` : '留空自动读取协议端配置')}" ${disabledAttr(ro)}></label>
         <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
       </div>
     </div>
@@ -1522,7 +1578,8 @@ function renderSettings(el) {
 
     <div class="card">
       <h3>协议端连接（OneBot / NapCat） <span class="sub">收发消息、群成员花名册、群公告都走这里</span></h3>
-      <p class="hint" style="line-height:1.8">默认协议端为 <b>LLOneBot</b>（QQNT 插件，正向 WebSocket 默认 <span class="mono">ws://127.0.0.1:3001</span>），NapCat 同为 <span class="mono">3001</span>。Lagrange.OneBot 列于末位：官方 V1 OneBot 分支已停止维护，中央 SignServer 终止服务，该实现仍可运行，但登录须由自建或第三方 SignServer 提供签名。插件会读取协议端配置自动校正端口；点「自动探测」可直接补齐端口与 token；协议端未运行时可按「启动命令」自动拉起。</p>
+      <p class="hint" id="s-napcat-note" style="line-height:1.8">${esc(napcatBackendInfo(napcat.backend || 'llonebot').note)}</p>
+      <p class="hint">本区块修改即时生效：改完不用再点保存。插件会读取协议端配置自动校正端口；点「自动探测」可直接补齐端口与 token；协议端未运行时可按「启动命令」自动拉起。</p>
       <div class="row">
         <label class="check"><input id="s-napcat-enabled" type="checkbox" ${napcat.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用成员目录</label>
         <label class="check"><input id="s-napcat-detect" type="checkbox" ${napcat.autoDetect !== false ? 'checked' : ''} ${disabledAttr(ro)}>连不上时自动探测地址</label>
@@ -1532,15 +1589,11 @@ function renderSettings(el) {
       </div>
       <div class="grid cols-2" style="margin-top:10px">
         <label class="field"><span>协议端类型</span>
-          <select id="s-napcat-backend" ${disabledAttr(ro)} data-cmds="${esc(JSON.stringify(napcat.startCommandByBackend || {}))}" onchange="var P={llonebot:'ws://127.0.0.1:3001',napcat:'ws://127.0.0.1:3001',gocqhttp:'ws://127.0.0.1:6700',custom:'',lagrange:'ws://127.0.0.1:8081'};var u=document.getElementById('s-napcat-url');if(u)u.value=P[this.value]||'';var w=document.getElementById('s-napcat-webui-url');if(w)w.value='';var c=document.getElementById('s-napcat-cmd');if(c){try{c.value=(JSON.parse(this.dataset.cmds||'{}')||{})[this.value]||''}catch(e){c.value=''}}">
-            <option value="llonebot" ${(napcat.backend || 'llonebot') === 'llonebot' ? 'selected' : ''}>Lucky Lillia Bot（LLBot·原名 LLOneBot·默认）</option>
-            <option value="napcat" ${napcat.backend === 'napcat' ? 'selected' : ''}>NapCat</option>
-            <option value="gocqhttp" ${napcat.backend === 'gocqhttp' ? 'selected' : ''}>go-cqhttp</option>
-            <option value="custom" ${napcat.backend === 'custom' ? 'selected' : ''}>自定义 OneBot v11</option>
-            <option value="lagrange" ${napcat.backend === 'lagrange' ? 'selected' : ''}>Lagrange.OneBot（V1 OneBot 分支停止维护）</option>
+          <select id="s-napcat-backend" ${disabledAttr(ro)}>
+            ${Object.entries(NAPCAT_BACKENDS).map(([id, b]) => `<option value="${esc(id)}" ${(napcat.backend || 'llonebot') === id ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}
           </select>
         </label>
-        <label class="field"><span>WebSocket 地址</span><input id="s-napcat-url" value="${esc(((napcat.wsUrlByBackend || {})[napcat.backend || 'llonebot']) || ((napcat.backend || 'llonebot') === 'custom' ? (napcat.wsUrl || '') : ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' }[napcat.backend || 'llonebot'] || '')))}" placeholder="ws://127.0.0.1:3001" ${disabledAttr(ro)}></label>
+        <label class="field"><span>WebSocket 地址</span><input id="s-napcat-url" value="${esc(((napcat.wsUrlByBackend || {})[napcat.backend || 'llonebot']) || ((napcat.backend || 'llonebot') === 'custom' ? (napcat.wsUrl || '') : napcatBackendInfo(napcat.backend).ws))}" placeholder="ws://127.0.0.1:3001" ${disabledAttr(ro)}></label>
         <label class="field"><span>Token（可留空；留空保持不变）</span><input id="s-napcat-token" type="password" placeholder="${napcat.token ? '已设置，留空不变' : '未设置'}" ${disabledAttr(ro)}></label>
         <label class="field"><span>缓存时长（分钟，0 = 每次重新拉取）</span><input id="s-napcat-ttl" type="number" min="0" max="1440" value="${Math.round((Number(napcat.cacheTtlMs) || 0) / 60000)}" ${disabledAttr(ro)}></label>
         <label class="field"><span>调用超时（毫秒）</span><input id="s-napcat-timeout" type="number" min="1000" max="15000" step="500" value="${Number(napcat.timeoutMs) || 4000}" ${disabledAttr(ro)}></label>
@@ -1555,7 +1608,7 @@ function renderSettings(el) {
         <button id="s-napcat-diag" class="btn">检查协议端状态</button>
         <span id="s-napcat-diag-result" class="hint"></span>
       </div>
-      <p class="hint" style="line-height:1.8">地址模板（正向 WebSocket）：LLOneBot / NapCat 默认 <span class="mono">ws://127.0.0.1:3001</span>；go-cqhttp 默认 <span class="mono">ws://127.0.0.1:6700</span>；Lagrange.OneBot 常见模板 <span class="mono">ws://127.0.0.1:8081</span>，实际以 <span class="mono">Implementations → ForwardWebSocket</span> 为准（只有 ForwardWebSocket / Http 是 Lagrange 监听端口，ReverseWebSocket / HttpPost 的端口是对端地址）。端口与 token 在协议端自己的配置里（LLOneBot / NapCat 是 <span class="mono">onebot11_&lt;登录QQ&gt;.json</span>，Lagrange 是 <span class="mono">appsettings.json</span>）；没开鉴权时 token 留空。</p>
+      <p class="hint" style="line-height:1.8">端口与 token 在协议端自己的配置里（LLOneBot / NapCat 是 <span class="mono">onebot11_&lt;登录QQ&gt;.json</span>，Lagrange 是 <span class="mono">appsettings.json</span>）；没开鉴权时 token 留空。</p>
       <label class="field" style="margin-top:8px"><span>手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）</span><textarea id="s-napcat-map" placeholder="0123456789ABCDEF0123456789ABCDEF = 123456789&#10;（群名与协议端一致时会自动匹配，通常不用手填）" ${disabledAttr(ro)}>${esc(lines(Object.entries(napcat.groupMap || {}).map(([gid, qq]) => `${gid} = ${qq}`)))}</textarea></label>
       <div class="row" style="margin-top:8px">
         <button id="s-napcat-detect-btn" class="btn">自动探测</button>
@@ -1937,6 +1990,91 @@ function renderSettings(el) {
     toast((r.data?.result && r.data.result.message) || '已发出启动指令');
   });
 
+  /** 收集「协议端连接」区块的控件值：整页保存与即时保存共用，缺元素时保留原值 */
+  function applyNapcatFields(target) {
+    const out = target || {};
+    const setIf = (key, val) => { if (val !== undefined) out[key] = val; };
+    setIf('enabled', $('s-napcat-enabled')?.checked);
+    setIf('autoSync', $('s-napcat-auto')?.checked);
+    setIf('autoDetect', $('s-napcat-detect')?.checked);
+    setIf('noCache', $('s-napcat-nocache')?.checked);
+    const backend = $('s-napcat-backend')?.value || out.backend || 'llonebot';
+    out.backend = backend;
+    const urlEl = $('s-napcat-url');
+    if (urlEl) {
+      const wsUrl = urlEl.value.trim();
+      out.wsUrl = wsUrl;
+      // 每个协议端各存一份，切换时互不覆盖；选谁就只连谁
+      out.wsUrlByBackend = Object.assign({}, out.wsUrlByBackend || {}, { [backend]: wsUrl });
+    }
+    const cmdEl = $('s-napcat-cmd');
+    if (cmdEl) {
+      const cmd = cmdEl.value.trim();
+      out.startCommand = cmd;
+      out.startCommandByBackend = Object.assign({}, out.startCommandByBackend || {}, { [backend]: cmd });
+    }
+    setIf('autoStart', $('s-napcat-autostart')?.checked);
+    const maxEl = $('s-napcat-maxstarts');
+    if (maxEl) out.maxAutoStarts = Math.max(0, Math.round(Number(maxEl.value) || 0));
+    const tokenEl = $('s-napcat-token');
+    if (tokenEl && tokenEl.value) out.token = tokenEl.value;
+    const webuiEl = $('s-napcat-webui-url');
+    if (webuiEl) out.webuiUrl = webuiEl.value.trim();
+    const webuiTokenEl = $('s-napcat-webui-token');
+    if (webuiTokenEl && webuiTokenEl.value) out.webuiToken = webuiTokenEl.value;
+    const ttlEl = $('s-napcat-ttl');
+    if (ttlEl) out.cacheTtlMs = Math.max(0, Math.round(Number(ttlEl.value) || 0)) * 60000;
+    const timeoutEl = $('s-napcat-timeout');
+    if (timeoutEl) out.timeoutMs = Number(timeoutEl.value) || 4000;
+    const mapEl = $('s-napcat-map');
+    if (mapEl) {
+      const map = {};
+      for (const line of parseLines(mapEl.value)) {
+        const m = line.match(/^([^\s=]+)\s*[=:：]\s*(\d{5,12})$/u);
+        if (m) map[m[1].trim()] = m[2];
+      }
+      out.groupMap = map;
+    }
+    return out;
+  }
+
+  /** 协议端区块即时保存：只提交与已保存值不同的字段，避免把整棵 napcat 覆盖成空值 */
+  async function saveNapcatNow() {
+    const before = state.boot?.settings?.napcat || {};
+    const next = applyNapcatFields(Object.assign({}, state.draft?.napcat || {}));
+    const changed = diff(before, next);
+    if (!changed) return;
+    if (state.draft) state.draft.napcat = next;
+    await savePatch({ napcat: changed }, { reload: false });
+  }
+
+  // 协议端相关控件改完即存（其余区块仍走页面底部保存按钮）
+  for (const id of [
+    's-napcat-enabled', 's-napcat-detect', 's-napcat-auto', 's-napcat-nocache',
+    's-napcat-url', 's-napcat-token', 's-napcat-ttl', 's-napcat-timeout',
+    's-napcat-autostart', 's-napcat-maxstarts', 's-napcat-cmd',
+    's-napcat-webui-url', 's-napcat-webui-token', 's-napcat-map',
+  ]) {
+    $(id)?.addEventListener('change', () => { void saveNapcatNow(); });
+  }
+
+  // 切换协议端类型：地址/说明实时联动（WebUI 清空 = 后端自动读协议端配置）
+  $('s-napcat-backend')?.addEventListener('change', () => {
+    const preset = napcatBackendInfo($('s-napcat-backend').value);
+    const url = $('s-napcat-url');
+    if (url) url.value = preset.ws;
+    const webui = $('s-napcat-webui-url');
+    if (webui) {
+      webui.value = '';
+      webui.placeholder = preset.webui ? `留空自动读取（默认 ${preset.webui}）` : '留空自动读取协议端配置';
+    }
+    const cmd = $('s-napcat-cmd');
+    if (cmd) cmd.value = '';
+    const note = $('s-napcat-note');
+    if (note) note.textContent = preset.note;
+    void saveNapcatNow();
+  });
+
   $('cmd-search').addEventListener('click', async () => {
     const list = await searchMembers($('cmd-q').value, '');
     paintMemberResults($('cmd-results'), list, (m) => {
@@ -2128,36 +2266,7 @@ function renderSettings(el) {
     s.ai.quiz.enabled = $('ai-quiz').checked;
     s.ai.quiz.mode = $('ai-quiz-mode').value;
     s.ai.quiz.judge = $('ai-quiz-judge').checked;
-    s.napcat = s.napcat || {};
-    s.napcat.enabled = $('s-napcat-enabled').checked;
-    s.napcat.autoSync = $('s-napcat-auto').checked;
-    s.napcat.autoDetect = $('s-napcat-detect').checked;
-    s.napcat.noCache = $('s-napcat-nocache').checked;
-    const activeBackend = $('s-napcat-backend').value;
-    s.napcat.backend = activeBackend;
-    const npUrl = $('s-napcat-url').value.trim();
-    s.napcat.wsUrl = npUrl;
-    // 每个协议端各存一份，切换时互不覆盖；选谁就只连谁
-    s.napcat.wsUrlByBackend = Object.assign({}, s.napcat.wsUrlByBackend || {}, { [activeBackend]: npUrl });
-    s.napcat.startCommandByBackend = s.napcat.startCommandByBackend || {};
-    s.napcat.autoStart = $('s-napcat-autostart').checked;
-    s.napcat.maxAutoStarts = Math.max(0, Math.round(Number($('s-napcat-maxstarts').value) || 0));
-    const napcatCmd = $('s-napcat-cmd').value.trim();
-    s.napcat.startCommand = napcatCmd;
-    s.napcat.startCommandByBackend[activeBackend] = napcatCmd;
-    const napcatToken = $('s-napcat-token').value;
-    if (napcatToken) s.napcat.token = napcatToken;
-    s.napcat.webuiUrl = $('s-napcat-webui-url').value.trim();
-    const webuiToken = $('s-napcat-webui-token').value;
-    if (webuiToken) s.napcat.webuiToken = webuiToken;
-    s.napcat.cacheTtlMs = Math.max(0, Math.round(Number($('s-napcat-ttl').value) || 0)) * 60000;
-    s.napcat.timeoutMs = Number($('s-napcat-timeout').value) || 4000;
-    const map = {};
-    for (const line of parseLines($('s-napcat-map').value)) {
-      const m = line.match(/^([^\s=]+)\s*[=:：]\s*(\d{5,12})$/u);
-      if (m) map[m[1].trim()] = m[2];
-    }
-    s.napcat.groupMap = map;
+    s.napcat = applyNapcatFields(s.napcat || {});
     s.natural = s.natural || {};
     s.language = $('s-language').value === 'en' ? 'en' : 'zh-CN';
     s.natural.aiFirst = $('s-nat-aifirst').checked;
