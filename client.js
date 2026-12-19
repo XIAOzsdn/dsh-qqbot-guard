@@ -1690,7 +1690,7 @@ window.__ModuleLoader__.load({
       var tone = !webui ? 'off' : (loggedIn ? 'ok' : (webui.reachable ? 'warn' : 'bad'));
       var toneText = !webui ? '读取中…'
         : loggedIn ? '已登录'
-          : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : '协议端不可达');
+          : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : 'WebUI 不可达');
       var phaseText = '';
       if (qr && webui) {
         if (webui.loginPhase === 'qrcode_scanned') phaseText = '二维码已扫描，请在手机上确认登录';
@@ -1703,6 +1703,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'qqg-pill', 'data-t': tone }, toneText)),
         info && webui && webui.reason ? h('div', { className: 'qqg-note' }, webui.reason) : null,
         info && !webui ? h('div', { className: 'qqg-note' }, '正在读取协议端登录状态…') : null,
+        info && webui && !webui.reachable ? h('div', { className: 'qqg-note' }, 'WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket（LLOneBot 默认 ws://127.0.0.1:3001）。WebUI 不通不影响连接：请在下方「协议端连接 → 检查协议端状态」确认「连接：已建立」。') : null,
         info && webui && webui.reachable ? h('div', { className: 'qqg-row', style: { gap: 18 } },
           h('div', null,
             h('div', { className: 'qqg-sub' }, '当前账号'),
@@ -1751,7 +1752,11 @@ window.__ModuleLoader__.load({
         err ? h('div', { className: 'qqg-note', style: { color: '#b02020' } }, err) : null,
         h('div', { className: 'qqg-row', style: { marginTop: 10 } },
           h(Field, { label: '协议端 WebUI 地址', hint: '协议端 WebUI 默认 http://127.0.0.1:6099' },
-            h(TextInput, { value: cfg.webuiUrl || '', placeholder: 'http://127.0.0.1:6099', onChange: function (v) { props.set('napcat.webuiUrl', v); } })),
+            h(TextInput, {
+              value: cfg.webuiUrl || '',
+              placeholder: '留空自动读取协议端 webui.json（LLOneBot 常见 3080 / NapCat 常见 6099）',
+              onChange: function (v) { props.set('napcat.webuiUrl', v); },
+            })),
           h(Field, { label: 'WebUI 令牌（可留空）', hint: '留空则按启动命令自动读 webui.json 的 token' },
             h(TextInput, {
               type: 'password',
@@ -2116,6 +2121,8 @@ window.__ModuleLoader__.load({
                   set('napcat.backend', v);
                   set('napcat.wsUrl', url);
                   set('napcat.wsUrlByBackend.' + v, url);
+                  // WebUI 地址不做预设：清空后由插件实时读取协议端 webui.json
+                  set('napcat.webuiUrl', '');
                   set('napcat.startCommand', cmd);
                   set('napcat.startCommandByBackend.' + v, cmd);
                 },
