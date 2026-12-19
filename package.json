@@ -1,18 +1,16 @@
 {
   "name": "dsh-qqbot-guard",
-  "version": "1.7.17",
+  "version": "1.8.0",
   "description": "QQ 群管理插件：违规防护、入群审批、入群欢迎、入群答题、观察期、公告管理、独立局域网控制台，以及受控的普通用户 AI 闲聊通道。",
   "type": "module",
   "private": true,
   "exports": {
     ".": "./index.js",
-    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
-    "client.js",
     "lib",
     "webpanel",
     "cordis.patch.yml",
@@ -35,13 +33,6 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "immediately": true,
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-settings"
-      ]
     },
     "engines": {
       "dsh": ">=0.2.0-rc.2"
