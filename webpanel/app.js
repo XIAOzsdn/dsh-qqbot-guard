@@ -80,6 +80,62 @@ function napcatBackendInfo(id) {
   return NAPCAT_BACKENDS[id] || NAPCAT_BACKENDS.custom;
 }
 
+/** 从 ws:// / http:// 地址里拆出主机、端口、路径（完全手动模式据此回填） */
+function parseAddress(url, fallbackPort) {
+  const out = { host: '', port: String(fallbackPort || ''), path: '' };
+  const text = String(url || '').trim();
+  if (!text) return out;
+  const m = /^(?:wss?|https?):\/\/([^/:?#]+)(?::(\d+))?(\/[^?#]*)?/iu.exec(text);
+  const bare = /^([^/:?#]+):(\d+)?(\/[^?#]*)?$/u.exec(text);
+  if (!m) {
+    if (bare) {
+      out.host = bare[1] || '';
+      if (bare[2]) out.port = bare[2];
+      const barePath = String(bare[3] || '').replace(/\/+$/u, '');
+      out.path = barePath === '/' ? '' : barePath;
+      return out;
+    }
+    out.host = text.replace(/\/.*$/u, ''); // 只填了主机，例如 127.0.0.1
+    return out;
+  }
+  out.host = m[1] || '';
+  if (m[2]) out.port = m[2];
+  const tail = String(m[3] || '').replace(/\/+$/u, '');
+  out.path = tail === '/' ? '' : tail;
+  return out;
+}
+
+/** 拼地址：<scheme>://host:port[/path]（path 留空则不追加，只填 / 也视为不追加） */
+function composeAddress(scheme, host, port, path, fallbackPort) {
+  let h = String(host || '').trim().replace(/^(?:wss?|https?):\/\//iu, '').replace(/\/.*$/u, '');
+  let portText = port;
+  const hm = /^([^:]+):(\d+)$/u.exec(h);
+  if (hm) {
+    h = hm[1];
+    if (!Number(portText)) portText = hm[2];
+  }
+  const hostText = h || '127.0.0.1';
+  const p = Math.round(Number(portText) || 0) || Number(fallbackPort) || 0;
+  let tail = String(path || '').trim();
+  tail = tail && tail !== '/' ? '/' + tail.replace(/^\/+/u, '') : '';
+  return `${scheme}://${hostText}${p ? `:${p}` : ''}${tail}`;
+}
+
+/** 从「路径 + 启动参数」里取出纯路径（保存时再拼回去，后端 shell:true 直接执行整条命令） */
+function splitStartCommand(command, args) {
+  const cmd = String(command || '').trim();
+  const tail = String(args || '').trim();
+  if (tail && cmd.endsWith(tail)) return cmd.slice(0, cmd.length - tail.length).trim();
+  return cmd;
+}
+
+/** 启动命令 = 可执行文件路径 + 启动参数 */
+function composeStartCommand(pathText, args) {
+  const p = String(pathText || '').trim();
+  const a = String(args || '').trim();
+  return a ? `${p} ${a}`.trim() : p;
+}
+
 const $ = (id) => document.getElementById(id);
 const admin = () => state.me?.role === 'admin';
 
@@ -1532,6 +1588,23 @@ function renderSettings(el) {
   const net = state.net;
   const napcat = s.napcat || {};
   const napcatState = state.boot.napcat || {};
+  // 完全手动连接：地址栏显示当前协议端的地址；手填主机/端口/路径优先，留空则从地址反解
+  const napcatBackendId = napcat.backend || 'llonebot';
+  const wsUrlShown = (napcat.wsUrlByBackend || {})[napcatBackendId]
+    || (napcatBackendId === 'custom' ? (napcat.wsUrl || '') : napcatBackendInfo(napcatBackendId).ws);
+  const wsFallback = parseAddress(wsUrlShown, 3001);
+  const wsParts = {
+    host: napcat.wsHost || wsFallback.host || '127.0.0.1',
+    port: String(napcat.wsPort || wsFallback.port || 3001),
+    path: napcat.wsPath || wsFallback.path || '',
+  };
+  const webuiFallback = parseAddress(napcat.webuiUrl || napcatBackendInfo(napcatBackendId).webui, 3080);
+  const webuiParts = {
+    host: napcat.webuiHost || webuiFallback.host || '127.0.0.1',
+    port: String(napcat.webuiPort || webuiFallback.port || 3080),
+  };
+  const startCmdShown = ((napcat.startCommandByBackend || {})[napcatBackendId]) || napcat.startCommand || '';
+  const startCmdPath = splitStartCommand(startCmdShown, napcat.startArgs);
   const nat = s.natural || {};
   const natKeywords = (Array.isArray(nat.keywords) ? nat.keywords : [])
     .map((k) => `${k.phrase} = ${k.action}`).join('\n');
@@ -1562,7 +1635,7 @@ function renderSettings(el) {
       </div>
       <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可（NapCat / LLOneBot 还支持本机登录过的账号一键快速登录）。换号请先在协议端退出登录。</p>
       <div class="grid cols-2" style="margin-top:10px" id="s-login-webui-fields">
-        <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="${esc(napcatBackendInfo(napcat.backend).webui ? `留空自动读取（默认 ${napcatBackendInfo(napcat.backend).webui}）` : '留空自动读取协议端配置')}" ${disabledAttr(ro)}></label>
+        <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="${esc(napcatBackendInfo(napcatBackendId).webui ? `留空自动读取（默认 ${napcatBackendInfo(napcatBackendId).webui}）` : '留空自动读取协议端配置')}" ${disabledAttr(ro)}></label>
         <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
       </div>
     </div>
@@ -1578,7 +1651,7 @@ function renderSettings(el) {
 
     <div class="card">
       <h3>协议端连接（OneBot / NapCat） <span class="sub">收发消息、群成员花名册、群公告都走这里</span></h3>
-      <p class="hint" id="s-napcat-note" style="line-height:1.8">${esc(napcatBackendInfo(napcat.backend || 'llonebot').note)}</p>
+      <p class="hint" id="s-napcat-note" style="line-height:1.8">${esc(napcat.manualMode ? '完全手动模式，协议端类型仅用于展示，不影响连接参数' : napcatBackendInfo(napcat.backend || 'llonebot').note)}</p>
       <p class="hint">本区块修改即时生效：改完不用再点保存。插件会读取协议端配置自动校正端口；点「自动探测」可直接补齐端口与 token；协议端未运行时可按「启动命令」自动拉起。</p>
       <div class="row">
         <label class="check"><input id="s-napcat-enabled" type="checkbox" ${napcat.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用成员目录</label>
@@ -1593,7 +1666,7 @@ function renderSettings(el) {
             ${Object.entries(NAPCAT_BACKENDS).map(([id, b]) => `<option value="${esc(id)}" ${(napcat.backend || 'llonebot') === id ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}
           </select>
         </label>
-        <label class="field"><span>WebSocket 地址</span><input id="s-napcat-url" value="${esc(((napcat.wsUrlByBackend || {})[napcat.backend || 'llonebot']) || ((napcat.backend || 'llonebot') === 'custom' ? (napcat.wsUrl || '') : napcatBackendInfo(napcat.backend).ws))}" placeholder="ws://127.0.0.1:3001" ${disabledAttr(ro)}></label>
+        <label class="field"><span>WebSocket 地址（由下面「完全手动连接」的主机/端口/路径自动拼成）</span><input id="s-napcat-url" value="${esc(wsUrlShown)}" placeholder="ws://127.0.0.1:3001" ${disabledAttr(ro)}></label>
         <label class="field"><span>Token（可留空；留空保持不变）</span><input id="s-napcat-token" type="password" placeholder="${napcat.token ? '已设置，留空不变' : '未设置'}" ${disabledAttr(ro)}></label>
         <label class="field"><span>缓存时长（分钟，0 = 每次重新拉取）</span><input id="s-napcat-ttl" type="number" min="0" max="1440" value="${Math.round((Number(napcat.cacheTtlMs) || 0) / 60000)}" ${disabledAttr(ro)}></label>
         <label class="field"><span>调用超时（毫秒）</span><input id="s-napcat-timeout" type="number" min="1000" max="15000" step="500" value="${Number(napcat.timeoutMs) || 4000}" ${disabledAttr(ro)}></label>
@@ -1602,7 +1675,22 @@ function renderSettings(el) {
         <label class="check"><input id="s-napcat-autostart" type="checkbox" ${napcat.autoStart ? 'checked' : ''} ${disabledAttr(ro)}>协议端没运行就自动启动</label>
         <label class="field" style="max-width:200px"><span>每天最多自动启动次数（0 = 不自动）</span><input id="s-napcat-maxstarts" type="number" min="0" max="20" value="${Number(napcat.maxAutoStarts) || 0}" ${disabledAttr(ro)}></label>
       </div>
-      <label class="field" style="margin-top:8px"><span>启动命令（协议端可执行文件的绝对路径；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(((napcat.startCommandByBackend || {})[napcat.backend || 'llonebot']) || napcat.startCommand || '')}" placeholder="留空 = 插件自动搜索协议端可执行文件" ${disabledAttr(ro)}></label>
+      <label class="field" style="margin-top:8px"><span>启动命令（协议端可执行文件的绝对路径，例如 C:\\LLBot\\llbot.exe；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(startCmdPath)}" placeholder="留空 = 插件自动搜索协议端可执行文件" ${disabledAttr(ro)}></label>
+      <div class="row" style="margin-top:10px">
+        <label class="check"><input id="s-napcat-manual" type="checkbox" ${napcat.manualMode ? 'checked' : ''} ${disabledAttr(ro)}>完全手动模式</label>
+      </div>
+      <p class="hint" id="s-napcat-manual-note">${esc(napcat.manualMode
+        ? '已启用完全手动模式：地址、端口、路径、Token、启动命令一律以手填为准，插件不做自动探测与地址纠正。'
+        : '未启用：仍按所选协议端自动探测并纠正端口；需要「真正的手动」时勾选上方开关。')}</p>
+      <div class="grid cols-2" style="margin-top:6px">
+        <label class="field"><span>WebSocket 主机</span><input id="s-napcat-ws-host" value="${esc(wsParts.host)}" placeholder="127.0.0.1" ${disabledAttr(ro)}></label>
+        <label class="field"><span>WebSocket 端口</span><input id="s-napcat-ws-port" type="number" min="1" max="65535" value="${esc(wsParts.port)}" placeholder="3001" ${disabledAttr(ro)}></label>
+        <label class="field"><span>WebSocket 路径（可留空，也可填 / 或 /ws）</span><input id="s-napcat-ws-path" value="${esc(wsParts.path)}" placeholder="/" ${disabledAttr(ro)}></label>
+        <label class="field"><span>启动参数（与上面启动命令拼成一条命令，例如 --port 3001）</span><input id="s-napcat-start-args" value="${esc(napcat.startArgs || '')}" placeholder="--port 3001" ${disabledAttr(ro)}></label>
+        <label class="field"><span>WebUI 主机</span><input id="s-napcat-webui-host" value="${esc(webuiParts.host)}" placeholder="127.0.0.1" ${disabledAttr(ro)}></label>
+        <label class="field"><span>WebUI 端口</span><input id="s-napcat-webui-port" type="number" min="1" max="65535" value="${esc(webuiParts.port)}" placeholder="3080" ${disabledAttr(ro)}></label>
+      </div>
+      <p class="hint">上面「主机 + 端口 + 路径」会自动拼成 WebSocket 地址、WebUI 主机端口会自动拼成 WebUI 地址一起保存；启动时使用「启动命令 + 启动参数」，手动启动与自动拉起都带上参数。</p>
       <div class="row" style="margin-top:6px">
         <button id="s-napcat-start" class="btn">立即启动协议端</button>
         <button id="s-napcat-diag" class="btn">检查协议端状态</button>
@@ -1983,13 +2071,17 @@ function renderSettings(el) {
 
   $('s-napcat-diag')?.addEventListener('click', () => { void showBackendDiag(); });
 
-  /** 手动连接协议端：直接按当前填写的地址与 Token 建连（自动连接仍是主路径） */
+  /** 手动连接协议端：用完全手动连接区的手填参数建连（自动连接仍是主路径） */
   $('s-napcat-connect')?.addEventListener('click', async () => {
     const btn = $('s-napcat-connect');
     const out = $('s-napcat-diag-result');
+    const host = ($('s-napcat-ws-host')?.value || '').trim();
+    const port = Number($('s-napcat-ws-port')?.value) || 0;
+    const path = ($('s-napcat-ws-path')?.value || '').trim();
     const wsUrl = ($('s-napcat-url')?.value || '').trim();
+    // 优先按手填的主机/端口/路径建连；缺主机或端口时退回地址栏
+    const body = host && port ? { host, port, path } : { wsUrl };
     const tokenInput = $('s-napcat-token');
-    const body = { wsUrl };
     // 留空则不传 token，后端沿用已保存的 token
     if (tokenInput && tokenInput.value) body.token = tokenInput.value;
     const label = btn ? btn.textContent : '';
@@ -2006,7 +2098,7 @@ function renderSettings(el) {
         if (out) out.textContent = msg;
         return toast(msg, true);
       }
-      const msg = d.message || `已手动连接 ${d.wsUrl || wsUrl}`;
+      const msg = d.message || `已手动连接 ${d.wsUrl || wsUrl || composeAddress('ws', host, port, path, 3001)}`;
       if (out) out.textContent = msg;
       toast(msg);
     } finally {
@@ -2036,16 +2128,33 @@ function renderSettings(el) {
     setIf('noCache', $('s-napcat-nocache')?.checked);
     const backend = $('s-napcat-backend')?.value || out.backend || 'llonebot';
     out.backend = backend;
+    // 完全手动连接：主机 / 端口 / 路径是源，wsUrl 每次都按它们拼回来
+    setIf('manualMode', $('s-napcat-manual')?.checked);
+    const wsHostEl = $('s-napcat-ws-host');
+    const wsPortEl = $('s-napcat-ws-port');
+    const wsPathEl = $('s-napcat-ws-path');
+    if (wsHostEl) out.wsHost = wsHostEl.value.trim();
+    if (wsPortEl) out.wsPort = Math.max(0, Math.round(Number(wsPortEl.value) || 0));
+    if (wsPathEl) out.wsPath = wsPathEl.value.trim();
     const urlEl = $('s-napcat-url');
     if (urlEl) {
-      const wsUrl = urlEl.value.trim();
-      out.wsUrl = wsUrl;
+      if (wsHostEl || wsPortEl || wsPathEl) {
+        // 拼好后回写地址栏，界面上看到的地址就是实际保存的地址
+        const composed = composeAddress('ws', out.wsHost, out.wsPort, out.wsPath, 3001);
+        urlEl.value = composed;
+        out.wsUrl = composed;
+      } else {
+        out.wsUrl = urlEl.value.trim();
+      }
       // 每个协议端各存一份，切换时互不覆盖；选谁就只连谁
-      out.wsUrlByBackend = Object.assign({}, out.wsUrlByBackend || {}, { [backend]: wsUrl });
+      out.wsUrlByBackend = Object.assign({}, out.wsUrlByBackend || {}, { [backend]: out.wsUrl });
     }
+    const argsEl = $('s-napcat-start-args');
+    if (argsEl) out.startArgs = argsEl.value.trim();
     const cmdEl = $('s-napcat-cmd');
     if (cmdEl) {
-      const cmd = cmdEl.value.trim();
+      // 启动命令 = 纯路径 + 启动参数（后端 shell:true，整条命令直接执行）
+      const cmd = composeStartCommand(cmdEl.value.trim(), out.startArgs);
       out.startCommand = cmd;
       out.startCommandByBackend = Object.assign({}, out.startCommandByBackend || {}, { [backend]: cmd });
     }
@@ -2056,6 +2165,17 @@ function renderSettings(el) {
     if (tokenEl && tokenEl.value) out.token = tokenEl.value;
     const webuiEl = $('s-napcat-webui-url');
     if (webuiEl) out.webuiUrl = webuiEl.value.trim();
+    const webuiHostEl = $('s-napcat-webui-host');
+    const webuiPortEl = $('s-napcat-webui-port');
+    if (webuiHostEl) out.webuiHost = webuiHostEl.value.trim();
+    if (webuiPortEl) out.webuiPort = Math.max(0, Math.round(Number(webuiPortEl.value) || 0));
+    // 完全手动模式、或已经填过 WebUI 地址时，按手填主机/端口拼 webuiUrl
+    // （留空且非手动模式时保持留空，继续由后端自动读取协议端 webui.json）
+    if (webuiEl && (out.manualMode || out.webuiUrl)) {
+      const composedWebui = composeAddress('http', out.webuiHost, out.webuiPort, '', 3080);
+      webuiEl.value = composedWebui;
+      out.webuiUrl = composedWebui;
+    }
     const webuiTokenEl = $('s-napcat-webui-token');
     if (webuiTokenEl && webuiTokenEl.value) out.webuiToken = webuiTokenEl.value;
     const ttlEl = $('s-napcat-ttl');
@@ -2087,26 +2207,84 @@ function renderSettings(el) {
   // 协议端相关控件改完即存（其余区块仍走页面底部保存按钮）
   for (const id of [
     's-napcat-enabled', 's-napcat-detect', 's-napcat-auto', 's-napcat-nocache',
-    's-napcat-url', 's-napcat-token', 's-napcat-ttl', 's-napcat-timeout',
+    's-napcat-token', 's-napcat-ttl', 's-napcat-timeout',
     's-napcat-autostart', 's-napcat-maxstarts', 's-napcat-cmd',
-    's-napcat-webui-url', 's-napcat-webui-token', 's-napcat-map',
+    's-napcat-webui-token', 's-napcat-map',
+    's-napcat-manual', 's-napcat-ws-host', 's-napcat-ws-port', 's-napcat-ws-path',
+    's-napcat-start-args', 's-napcat-webui-host', 's-napcat-webui-port',
   ]) {
     $(id)?.addEventListener('change', () => { void saveNapcatNow(); });
   }
 
+  // 地址栏与「主机 / 端口 / 路径」双向同步：改地址就反解出主机端口路径，改主机端口路径就拼回地址
+  $('s-napcat-url')?.addEventListener('change', () => {
+    const parts = parseAddress($('s-napcat-url').value, 3001);
+    const host = $('s-napcat-ws-host');
+    const port = $('s-napcat-ws-port');
+    const path = $('s-napcat-ws-path');
+    if (host) host.value = parts.host || host.value;
+    if (port) port.value = parts.port || port.value;
+    if (path) path.value = parts.path || '';
+    void saveNapcatNow();
+  });
+  $('s-napcat-webui-url')?.addEventListener('change', () => {
+    const parts = parseAddress($('s-napcat-webui-url').value, 3080);
+    const host = $('s-napcat-webui-host');
+    const port = $('s-napcat-webui-port');
+    if (host) host.value = parts.host || '';
+    if (port) port.value = parts.port || '';
+    void saveNapcatNow();
+  });
+
+  // 完全手动模式开关：说明文字与协议端类型说明实时切换
+  $('s-napcat-manual')?.addEventListener('change', () => {
+    const manual = !!$('s-napcat-manual')?.checked;
+    const hint = $('s-napcat-manual-note');
+    if (hint) {
+      hint.textContent = manual
+        ? '已启用完全手动模式：地址、端口、路径、Token、启动命令一律以手填为准，插件不做自动探测与地址纠正。'
+        : '未启用：仍按所选协议端自动探测并纠正端口；需要「真正的手动」时勾选上方开关。';
+    }
+    const note = $('s-napcat-note');
+    if (note) {
+      note.textContent = manual
+        ? '完全手动模式，协议端类型仅用于展示，不影响连接参数'
+        : napcatBackendInfo($('s-napcat-backend')?.value || 'llonebot').note;
+    }
+  });
+
   // 切换协议端类型：地址/说明实时联动（WebUI 清空 = 后端自动读协议端配置）
+  // 完全手动模式下不动连接参数：类型仅用于展示
   $('s-napcat-backend')?.addEventListener('change', () => {
-    const preset = napcatBackendInfo($('s-napcat-backend').value);
+    const backend = $('s-napcat-backend').value;
+    const preset = napcatBackendInfo(backend);
+    const note = $('s-napcat-note');
+    if ($('s-napcat-manual')?.checked) {
+      if (note) note.textContent = '完全手动模式，协议端类型仅用于展示，不影响连接参数';
+      void saveNapcatNow();
+      return;
+    }
     const url = $('s-napcat-url');
     if (url) url.value = preset.ws;
+    const parts = parseAddress(preset.ws, 3001);
+    const host = $('s-napcat-ws-host');
+    const port = $('s-napcat-ws-port');
+    const path = $('s-napcat-ws-path');
+    if (host) host.value = parts.host;
+    if (port) port.value = parts.port;
+    if (path) path.value = parts.path;
     const webui = $('s-napcat-webui-url');
     if (webui) {
       webui.value = '';
       webui.placeholder = preset.webui ? `留空自动读取（默认 ${preset.webui}）` : '留空自动读取协议端配置';
     }
+    const webuiPartsOfPreset = parseAddress(preset.webui, 3080);
+    const webuiHost = $('s-napcat-webui-host');
+    const webuiPort = $('s-napcat-webui-port');
+    if (webuiHost) webuiHost.value = webuiPartsOfPreset.host || '127.0.0.1';
+    if (webuiPort) webuiPort.value = webuiPartsOfPreset.port || '3080';
     const cmd = $('s-napcat-cmd');
     if (cmd) cmd.value = '';
-    const note = $('s-napcat-note');
     if (note) note.textContent = preset.note;
     void saveNapcatNow();
   });
