@@ -2094,7 +2094,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'qqg-card' },
           h('h4', null, '协议端连接（OneBot v11）', h('span', { className: 'qqg-sub' }, '收发消息、群成员花名册、群公告都走这里')),
           h('p', { className: 'qqg-hint' }, '插件以普通 QQ 账号身份工作：消息收发、@、禁言、踢人、全员禁言、真·群公告、入群审批全部通过协议端（NapCat / LLOneBot 的 OneBot v11 WebSocket）完成，不需要 QQ 客户端。'),
-          h('p', { className: 'qqg-hint' }, '默认使用 Lagrange.OneBot（默认 ws://127.0.0.1:8080）：纯协议端，登录凭据保存在本地 keystore，掉线后自动复用缓存重登，不需要开 QQ 客户端。面板填的地址连不上时，插件会自动尝试该协议端的常见端口（Lagrange 8080/8081、NapCat 3001/3000、go-cqhttp 6700），不用手动改端口。'),
+          h('p', { className: 'qqg-hint' }, '默认使用 Lagrange.OneBot：纯协议端，登录凭据保存在本地 keystore，掉线后自动复用缓存重登，不需要开 QQ 客户端。插件需要连接 Lagrange 监听的 ForwardWebSocket（常见模板默认 ws://127.0.0.1:8081，实际以 appsettings.json → Implementations → ForwardWebSocket 为准；ReverseWebSocket / HttpPost 中的端口是对端地址，并非 Lagrange 监听端口）。'),
           h('div', { className: 'qqg-row' },
             h(Check, { checked: !!napcatCfg.enabled, label: '启用成员目录', onChange: function (v) { set('napcat.enabled', v); } }),
             h(Check, { checked: napcatCfg.autoDetect !== false, label: '连不上时自动探测地址', onChange: function (v) { set('napcat.autoDetect', v); } }),
@@ -2109,7 +2109,7 @@ window.__ModuleLoader__.load({
               h(Select, {
                 value: napcatCfg.backend || 'lagrange',
                 onChange: function (v) {
-                  var preset = ({ lagrange: 'ws://127.0.0.1:8080', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700', custom: '' })[v] || '';
+                  var preset = ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700', custom: '' })[v] || '';
                   var url = (napcatCfg.wsUrlByBackend || {})[v] || preset;
                   var cmd = (napcatCfg.startCommandByBackend || {})[v] || '';
                   set('napcat.backend', v);
@@ -2133,9 +2133,9 @@ window.__ModuleLoader__.load({
                   var mapped = (napcatCfg.wsUrlByBackend || {})[b];
                   if (mapped) return mapped;
                   if (b === 'custom') return napcatCfg.wsUrl || '';
-                  return ({ lagrange: 'ws://127.0.0.1:8080', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' })[b] || '';
+                  return ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' })[b] || '';
                 })(),
-                placeholder: 'ws://127.0.0.1:8080',
+                placeholder: 'ws://127.0.0.1:8081',
                 onChange: function (v) {
                   set('napcat.wsUrl', v);
                   set('napcat.wsUrlByBackend.' + (napcatCfg.backend || 'lagrange'), v);
@@ -2221,7 +2221,7 @@ window.__ModuleLoader__.load({
               ? h('pre', { className: 'qqg-mono', style: { whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto', marginTop: 6 } }, backendDiag.tail)
               : null)
             : null,
-          h('p', { className: 'qqg-hint' }, '地址模板：Lagrange.OneBot 默认 ws://127.0.0.1:8080（旧版/改过的可能是 8081，插件会自动探测）；NapCat / LLOneBot 默认 ws://127.0.0.1:3001；go-cqhttp 默认 ws://127.0.0.1:6700。端口与 token 在协议端自己的配置里；没开鉴权时 token 留空。'),
+          h('p', { className: 'qqg-hint' }, '地址模板（正向 WebSocket）：Lagrange.OneBot 常见模板默认 ws://127.0.0.1:8081，实际端口以 appsettings.json → Implementations → ForwardWebSocket 为准（只有 ForwardWebSocket / Http 是 Lagrange 监听端口；ReverseWebSocket / HttpPost 的端口是对端地址，不能用于连接）；NapCat / LLOneBot 默认 ws://127.0.0.1:3001；go-cqhttp 默认 ws://127.0.0.1:6700。端口与 token 在协议端自己的配置里；没开鉴权时 token 留空。'),
           h(Field, { label: '手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）', wide: true },
             h(TextArea, {
               value: listToLines(Object.keys(napcatCfg.groupMap || {}).map(function (gid) { return gid + ' = ' + napcatCfg.groupMap[gid]; })),

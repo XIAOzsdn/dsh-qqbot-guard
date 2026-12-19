@@ -1522,7 +1522,7 @@ function renderSettings(el) {
 
     <div class="card">
       <h3>协议端连接（OneBot / NapCat） <span class="sub">收发消息、群成员花名册、群公告都走这里</span></h3>
-      <p class="hint" style="line-height:1.8">地址默认：Lagrange.OneBot <span class="mono">ws://127.0.0.1:8080</span>，NapCat / LLOneBot <span class="mono">ws://127.0.0.1:3001</span>。插件会自动探测该协议端的常见端口，填错也能连上。点「自动探测」会直接读协议端的配置把端口和 token 填好。协议端没起时，插件可以按「启动命令」自己把它拉起来。</p>
+      <p class="hint" style="line-height:1.8">地址默认（正向 WebSocket）：Lagrange.OneBot 常见模板 <span class="mono">ws://127.0.0.1:8081</span>，实际以 <span class="mono">appsettings.json → Implementations → ForwardWebSocket</span> 为准（ReverseWebSocket / HttpPost 的端口是对端地址，并非 Lagrange 监听端口）；NapCat / LLOneBot <span class="mono">ws://127.0.0.1:3001</span>。插件会自动读取配置校正端口。点「自动探测」会直接读协议端配置把端口和 token 填好。协议端没起时，插件可以按「启动命令」自己把它拉起来。</p>
       <div class="row">
         <label class="check"><input id="s-napcat-enabled" type="checkbox" ${napcat.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用成员目录</label>
         <label class="check"><input id="s-napcat-detect" type="checkbox" ${napcat.autoDetect !== false ? 'checked' : ''} ${disabledAttr(ro)}>连不上时自动探测地址</label>
@@ -1532,7 +1532,7 @@ function renderSettings(el) {
       </div>
       <div class="grid cols-2" style="margin-top:10px">
         <label class="field"><span>协议端类型</span>
-          <select id="s-napcat-backend" ${disabledAttr(ro)} data-cmds="${esc(JSON.stringify(napcat.startCommandByBackend || {}))}" onchange="var P={lagrange:'ws://127.0.0.1:8080',napcat:'ws://127.0.0.1:3001',llonebot:'ws://127.0.0.1:3001',gocqhttp:'ws://127.0.0.1:6700',custom:''};var u=document.getElementById('s-napcat-url');if(u)u.value=P[this.value]||'';var c=document.getElementById('s-napcat-cmd');if(c){try{c.value=(JSON.parse(this.dataset.cmds||'{}')||{})[this.value]||''}catch(e){c.value=''}}">
+          <select id="s-napcat-backend" ${disabledAttr(ro)} data-cmds="${esc(JSON.stringify(napcat.startCommandByBackend || {}))}" onchange="var P={lagrange:'ws://127.0.0.1:8081',napcat:'ws://127.0.0.1:3001',llonebot:'ws://127.0.0.1:3001',gocqhttp:'ws://127.0.0.1:6700',custom:''};var u=document.getElementById('s-napcat-url');if(u)u.value=P[this.value]||'';var c=document.getElementById('s-napcat-cmd');if(c){try{c.value=(JSON.parse(this.dataset.cmds||'{}')||{})[this.value]||''}catch(e){c.value=''}}">
             <option value="lagrange" ${(napcat.backend || 'lagrange') === 'lagrange' ? 'selected' : ''}>Lagrange.OneBot（纯协议·默认）</option>
             <option value="napcat" ${napcat.backend === 'napcat' ? 'selected' : ''}>NapCat</option>
             <option value="llonebot" ${napcat.backend === 'llonebot' ? 'selected' : ''}>LLOneBot</option>
@@ -1540,7 +1540,7 @@ function renderSettings(el) {
             <option value="custom" ${napcat.backend === 'custom' ? 'selected' : ''}>自定义 OneBot v11</option>
           </select>
         </label>
-        <label class="field"><span>WebSocket 地址</span><input id="s-napcat-url" value="${esc(((napcat.wsUrlByBackend || {})[napcat.backend || 'lagrange']) || ((napcat.backend || 'lagrange') === 'custom' ? (napcat.wsUrl || '') : ({ lagrange: 'ws://127.0.0.1:8080', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' }[napcat.backend || 'lagrange'] || '')))}" placeholder="ws://127.0.0.1:8080" ${disabledAttr(ro)}></label>
+        <label class="field"><span>WebSocket 地址</span><input id="s-napcat-url" value="${esc(((napcat.wsUrlByBackend || {})[napcat.backend || 'lagrange']) || ((napcat.backend || 'lagrange') === 'custom' ? (napcat.wsUrl || '') : ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' }[napcat.backend || 'lagrange'] || '')))}" placeholder="ws://127.0.0.1:8081" ${disabledAttr(ro)}></label>
         <label class="field"><span>Token（可留空；留空保持不变）</span><input id="s-napcat-token" type="password" placeholder="${napcat.token ? '已设置，留空不变' : '未设置'}" ${disabledAttr(ro)}></label>
         <label class="field"><span>缓存时长（分钟，0 = 每次重新拉取）</span><input id="s-napcat-ttl" type="number" min="0" max="1440" value="${Math.round((Number(napcat.cacheTtlMs) || 0) / 60000)}" ${disabledAttr(ro)}></label>
         <label class="field"><span>调用超时（毫秒）</span><input id="s-napcat-timeout" type="number" min="1000" max="15000" step="500" value="${Number(napcat.timeoutMs) || 4000}" ${disabledAttr(ro)}></label>
@@ -1555,7 +1555,7 @@ function renderSettings(el) {
         <button id="s-napcat-diag" class="btn">检查协议端状态</button>
         <span id="s-napcat-diag-result" class="hint"></span>
       </div>
-      <p class="hint" style="line-height:1.8">地址模板：Lagrange.OneBot 默认 <span class="mono">ws://127.0.0.1:8080</span>（旧默认/改过的可能是 8081，插件会自动探测）；NapCat / LLOneBot 默认 <span class="mono">ws://127.0.0.1:3001</span>；OneBot v11 实现默认 <span class="mono">ws://127.0.0.1:6700</span>。端口与 token 在协议端自己的配置里（NapCat 是 <span class="mono">onebot11_&lt;登录QQ&gt;.json</span>，Lagrange 是 <span class="mono">appsettings.json</span>）；没开鉴权时 token 留空。</p>
+      <p class="hint" style="line-height:1.8">地址模板（正向 WebSocket）：Lagrange.OneBot 常见模板默认 <span class="mono">ws://127.0.0.1:8081</span>，实际以 <span class="mono">Implementations → ForwardWebSocket</span> 为准（只有 ForwardWebSocket / Http 是 Lagrange 监听端口，ReverseWebSocket / HttpPost 的端口是对端地址）；NapCat / LLOneBot 默认 <span class="mono">ws://127.0.0.1:3001</span>；OneBot v11 实现默认 <span class="mono">ws://127.0.0.1:6700</span>。端口与 token 在协议端自己的配置里（NapCat 是 <span class="mono">onebot11_&lt;登录QQ&gt;.json</span>，Lagrange 是 <span class="mono">appsettings.json</span>）；没开鉴权时 token 留空。</p>
       <label class="field" style="margin-top:8px"><span>手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）</span><textarea id="s-napcat-map" placeholder="0123456789ABCDEF0123456789ABCDEF = 123456789&#10;（群名与协议端一致时会自动匹配，通常不用手填）" ${disabledAttr(ro)}>${esc(lines(Object.entries(napcat.groupMap || {}).map(([gid, qq]) => `${gid} = ${qq}`)))}</textarea></label>
       <div class="row" style="margin-top:8px">
         <button id="s-napcat-detect-btn" class="btn">自动探测</button>

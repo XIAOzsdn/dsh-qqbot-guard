@@ -22,9 +22,33 @@
 - `appsettings.json` 告警改为：正向 WebSocket 未启用、端口与当前设置不一致、`Account.AutoReconnect = false`、`QrCode.Console = false`
 - 手动启动、二维码获取、自动启动相关提示同步改为技术表述
 
+### 更正：Lagrange.OneBot 默认端口与 Implementations 端口含义
+
+官方文档并没有「按类型递增分配端口（8080/8081/8082/8083）」的固定表，端口取决于各实现自己的 `Port` 配置。按方向区分：
+
+| 实现类型 | 谁是服务端 | `Port` 的含义 |
+|---|---|---|
+| **ForwardWebSocket** | Lagrange 监听 | Lagrange 的端口（插件连接它；常见模板默认 **8081**） |
+| **Http** | Lagrange 监听 | Lagrange 的端口（插件不走 HTTP，仅单独记录） |
+| ReverseWebSocket | Lagrange 作为客户端外连 | **对端（你的框架/服务）**的地址端口，不是 Lagrange 监听端口 |
+| HttpPost | Lagrange 作为客户端外推 | **对端**的地址端口，不是 Lagrange 监听端口 |
+
+同一条 `Implementations` 里可同时配置多个实现，但监听端口不能冲突；通常建议 ForwardWebSocket 与 ReverseWebSocket 同一时间只启用其中一个。
+
+**本版调整**
+
+- Lagrange 默认地址统一为 `ws://127.0.0.1:8081`（预设、默认设置、两套面板地址模板与占位符、README 同步）；此前误改为反向 8080，插件无法连接
+- `BACKEND_PORTS.lagrange` 只保留 `8081`，反向 8080 不再作为正向候选
+- `parseLagrangeConfig()` 支持新版 `Implementations[]` 布局，清晰区分 `forwardPort` / `httpPort`（Lagrange 监听）与 `outboundPort` / `outboundTypes`（ReverseWebSocket / HttpPost 的对端地址，仅作诊断，绝不作为连接目标）
+- 若配置里没有启用 ForwardWebSocket：提示「仅存在对端地址端口（xxx），并非 Lagrange 监听端口，无法用于连接，请在 Implementations 中启用 ForwardWebSocket」
+- 若同时启用 ForwardWebSocket 与 ReverseWebSocket：提示「通常建议同一时间只启用其中一个」
+- 若之前因自动纠正被写入了 8080：读到 ForwardWebSocket 端口后优先按它连接并写回设置；未读到配置时按 8081 正向端口探测纠正
+- 兼容旧版 `WebSocket` 对象 / `Servers[]` 配置布局的解析保持不变
+- 界面与 README 文案统一：ForwardWebSocket 常见模板 8081（实际以 `appsettings.json → Implementations → ForwardWebSocket` 为准），不再宣称固定的 8080/8081/8082/8083 端口表
+
 ### 验证
 
-- `npm run validate` 10/10 PASS；`npm test` 303/303 pass（新增 `findRunningProcess`、`describeBackendState`、`fetchConsoleQr` 提示文本用例）
+- `npm run validate` 10/10 PASS；`npm test` 304/304 pass（覆盖 `findRunningProcess`、`describeBackendState`、`fetchConsoleQr` 提示文本，以及 `Implementations` 布局：正向取 ForwardWebSocket 端口、Http 单独记录、反向/HttpPost 端口仅记为对端地址、仅反向时正向不可用）
 
 ## v1.7.12
 

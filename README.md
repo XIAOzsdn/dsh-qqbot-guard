@@ -168,14 +168,14 @@ git diff main upstream/main --stat
 - 成员台账：记录机器人见过的成员（入群申请、群消息）
 - 成员搜索：昵称 / QQ 号
 - 禁言 / 解除禁言 / 移出群聊
-- **NapCat 成员目录（v1.2.6 新增，v1.6.4 起为唯一连接方式）**：插件通过 OneBot v11 拉取完整花名册。默认已启用（`napcat.enabled = true`，地址默认 `ws://127.0.0.1:3001`），启动时连不上会自动扫描协议端配置并回填端口 / token，也可以在「设置 → NapCat 成员目录」点「自动探测」手动触发。插件会调用 `get_group_list` 与 `get_group_member_list`（默认带 `no_cache: true`，绕过协议端缓存、直接向服务器拉取），把完整花名册和真实 QQ 号合并进成员列表：
+- **NapCat 成员目录（v1.2.6 新增，v1.6.4 起为唯一连接方式）**：插件通过 OneBot v11 拉取完整花名册。默认已启用（`napcat.enabled = true`；默认协议端共用的地址：Lagrange 常见模板 `ws://127.0.0.1:8081`，实际取 `appsettings.json → Implementations → ForwardWebSocket`；NapCat / LLOneBot `ws://127.0.0.1:3001`），启动时连不上会自动读取协议端配置并回填端口 / token，也可以在「设置 → 协议端连接」点「自动探测」手动触发。插件会调用 `get_group_list` 与 `get_group_member_list`（默认带 `no_cache: true`，绕过协议端缓存、直接向服务器拉取），把完整花名册和真实 QQ 号合并进成员列表：
   - v1.6.4 起群标识本身就是 QQ 群号，默认**恒等映射**（v1.7.3 修正，此前还要按群名去猜，猜不到就同步不了）；历史遗留的 32 位 openid 群仍可在「手动群映射」里一行填 `旧群 openid = QQ 群号`
   - 成员列表新增 QQ 号与来源（本地台账 / 协议端花名册 / 两者合并），支持按 QQ 号搜索
   - 「同步花名册」按钮可手动刷新；打开成员页时按缓存时长自动同步
   - 群内查询也受益：受信任成员问「查询‘某某’的信息」或下指令时，如果台账里没有这个人，插件会用花名册补全他的 QQ 号与入群信息并回复，而不是只回一句“找不到”
   - 只补全「看得到谁」，管理动作仍由协议端执行：台账里的 QQ 号直接用于禁言 / 移出
   - 协议端连不上时不影响原功能，面板会提示原因并自动回退到本地台账
-  - 地址 / token 模板与「自动探测」的用法见「5. 安装 → NapCat 成员目录」；AI 安装提示词里也包含这一步，避免装完连不上
+  - 地址 / token 模板与「自动探测」的用法见「5. 安装 → 协议端连接」；AI 安装提示词里也包含这一步，避免装完连不上
 
 > v1.6.4 起插件只走 OneBot v11，`get_group_member_list` 能直接拿到**全量成员与真实 QQ 号**；协议端连不上时才退回本地台账（那时只能看到发过言的成员）。
 
@@ -381,7 +381,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 - 默认 **简体中文**，其次 English；首次部署**必须先选语言**——未选择前 QQ 服务不会启动，密码设置与主界面也会被拦住（服务端强制，直接调接口同样绕不过）。
 - 老用户升级不会卡住：检测到已有配置或已有群/成员数据时自动视为简体中文，之后可在「设置 → 界面语言」随时切换。
 - 选语言是最简单粗暴的方式：**直接替换语言包文件**即可，插件目录 `locale/` 下的 `zh.json` / `en.json` 想怎么改就怎么改。
-- 通过 AI 安装时，AI 应主动询问语言选择；**30 秒不回复默认简体中文**。
+- 通过 AI 安装时默认直接选简体中文（不再停下来询问）；需要英文请在安装前说明。
 
 ### 【13】 群内闲聊与表情包（v1.3.7 优化）
 
@@ -431,7 +431,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 
 | 类型 | 登录持久性 | 是否需 QQ 客户端 | 默认地址 | 说明 |
 |---|---|---|---|---|
-| **Lagrange.OneBot（默认）** | 高：本地 `keystore.json`，掉线自动复用缓存重登 | 否 | `ws://127.0.0.1:8080` | 纯协议实现，长期挂机最省心；需配置签名服务器（旧配置/改过端口常见 8081，插件会自动探测） |
+| **Lagrange.OneBot（默认）** | 高：本地 `keystore.json`，掉线自动复用缓存重登 | 否 | `ws://127.0.0.1:8081`（常见模板） | 纯协议实现，长期挂机最省心；需配置签名服务器。插件连接 Lagrange 监听的 **ForwardWebSocket**（以 `appsettings.json → Implementations → ForwardWebSocket` 为准）。注意 `ReverseWebSocket` / `HttpPost` 配置里的端口是**对端（框架/服务）**地址，不是 Lagrange 监听端口，不能用于连接；`ForwardWebSocket` 与 `ReverseWebSocket` 通常建议同一时间只启用一个 |
 | NapCat | 中：需 `quickLogin` 缓存才能免扫码 | 否（Shell 无头版） | `ws://127.0.0.1:3001` | 功能全，但缓存失效后要重新登录 QQ |
 | LLOneBot | 中：跟随 QQ 客户端登录态 | 是 | `ws://127.0.0.1:3001` | QQ 退出/更新后需重新登录 |
 | go-cqhttp | — | 否 | `ws://127.0.0.1:6700` | 老牌实现，已停止维护 |
@@ -444,7 +444,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
   "napcat": {
     "enabled": true,
     "backend": "lagrange",                // lagrange | napcat | llonebot | gocqhttp | custom
-    "wsUrl": "ws://127.0.0.1:8080",       // 留空则按协议端类型套用默认端口；填错时插件会自动尝试该协议端常见端口
+    "wsUrl": "ws://127.0.0.1:8081",       // 留空则套用常见默认；Lagrange 会读取 appsettings.json → Implementations → ForwardWebSocket 自动校正（反向/HttpPost 的端口是对端地址，不采用）
     "token": "",                           // 协议端设了 access_token 才填
     "keepAlive": true,                     // 保活巡检：假死/掉线自动处理
     "autoRelogin": true,                   // NapCat/LLOneBot 掉线后用 WebUI 快速登录静默重登
@@ -557,7 +557,7 @@ npm run doctor
 | dsh | ≥ 0.2.0-rc.2 |
 | Node.js | ≥ 24.9.0 |
 | 包管理器 | pnpm（dsh 插件安装需要） |
-| QQ 协议端 | **必需**：NapCat（或其它 OneBot v11 实现），开启正向 WebSocket（默认 `ws://127.0.0.1:3001`） |
+| QQ 协议端 | **必需**：已安装 OneBot v11 实现（推荐 Lagrange.OneBot，NapCat / LLOneBot 亦可），并启用正向 WebSocket（ForwardWebSocket）。只启用 ReverseWebSocket / HttpPost 时插件无法连接，端口以协议端自身配置为准 |
 | QQ 账号 | 在目标群里是群主/管理员（禁言、踢人、真·群公告都需要权限），且**不要同时在其它 QQ 客户端登录** |
 
 安装 pnpm（任选其一）：
@@ -573,42 +573,28 @@ corepack prepare pnpm@latest --activate
 
 ### AI 安装方式（推荐）
 
-把下面这段提示词直接发给 Trae / dsh 里的 AI 助手，让它替你完成安装与验证：
+把下面这段提示词直接发给 Trae / dsh 里的 AI 助手，它只做五步：环境 → 下载 → 校验 → OneBot v11 协议检测 → 首次部署。
 
 ```text
-请帮我安装 QQ 群管理插件 dsh-qqbot-guard。
+安装 dsh-qqbot-guard（dsh 的 QQ 群管理插件）。只执行步骤，不复述过程，不询问语言。
 
-要求：
-1. 先检查 node -v 是否 >= 24.9.0，dsh --version 是否 >= 0.2.0-rc.2；
-2. 如果 pnpm 不存在，执行 npm install -g pnpm；
-3. 把仓库克隆到合适目录（如果机器没有 git，就下载 ZIP 并解压）：
-   git clone https://github.com/XIAOzsdn/dsh-qqbot-guard.git
-4. 进入目录执行 npm install；
-5. 依次执行 npm run doctor、npm test、npm run validate，必须全部通过；
-6. 执行 dsh plugin --profile web add "<插件绝对路径>"；
-7. 重启 dsh web 服务；
-8. 检查这台机器上有没有运行 NapCat / LLOneBot 等 QQ 协议端：
-   - 有：打开「设置 → QQ 群管家」→「NapCat」，确认「启用」已勾选，
-     点「自动探测」让它自动读取协议端的 onebot11_<QQ>.json 并填入 WS 地址 / token，
-     再点「测试连接」，看到「已连接」后告诉我连接成功；
-   - 没有：明确告诉我「未检测到协议端，插件无法工作」，并给出安装 NapCat 的步骤；
-9. 询问我要用哪种界面语言（简体中文 / English），30 秒内没回复就默认简体中文，并告诉我
-   “首次部署必须先选语言，未选择前 QQ 服务不会启动”；
-10. 告诉我如何打开「设置 → QQ 群管家」，并提醒我：插件只走普通 QQ 账号（NapCat），
-    不需要 AppID / AppSecret；
-11. 不要修改我的其他插件配置，不要删除现有数据。
+1. 环境：node -v ≥ 24.9.0，dsh --version ≥ 0.2.0-rc.2；缺 pnpm 则 npm install -g pnpm。
+2. 下载：git clone --depth 1 https://github.com/XIAOzsdn/dsh-qqbot-guard.git（无 git 则下载 main 分支 ZIP 解压），然后 npm install --no-audit --no-fund。
+3. 校验：npm run validate && npm run doctor，必须全部通过；失败立即停止，给出失败项与修复命令。
+4. OneBot v11 协议检测：只判断本机是否已安装协议端（Lagrange.OneBot / NapCat / LLOneBot 任一即可），不读端口、不改协议端配置。
+   - 已安装：记录类型，继续第 5 步。
+   - 未安装：告知「未检测到 OneBot v11 协议端，插件暂不可用」，给出 Lagrange.OneBot 下载地址，然后继续第 5 步。
+5. 首次部署：dsh plugin --profile web add "<插件绝对路径>"，重启 dsh web；界面语言默认简体中文，不要改动其它插件配置，不要删除数据。
 
-如果任何一步失败，请先解释失败原因和修复方案，不要跳过校验。
+结束后只输出不超过 5 行摘要：安装结果、校验结果、协议端是否已安装、面板入口、下一步（扫码登录 + 确认连接已建立）。
 ```
 
-> 第 8、9 步都很关键：成员目录默认开启，但不少新机器上 NapCat 的端口或 token 被改过；语言则是首次部署必须先选的，别让 AI 跳过。
+> 三条红线：**环境版本达标**、**validate + doctor 必须通过**、**协议端已安装且提供 OneBot v11 接口**。AI 失败时按它给出的修复命令继续，不要跳过校验。
 
-AI 安装完成后，你需要手动完成三件事：
+AI 安装完成后，你需要手动完成两件事：
 
-1. 打开面板，先选择界面语言（首次部署必须先选，未选择前 QQ 服务不会启动）。
-2. 在「设置 → QQ 账号登录」里确认协议端 WebUI 地址（默认 `http://127.0.0.1:6099`，令牌可留空自动读取），
-   然后点「扫码登录」，用手机 QQ 扫码确认；登录过的账号也可以一键快速登录。全程不用打开 QQ 客户端。
-3. 点「设置 → 协议端连接」里的「测试连接」，看到「已连接」即可。该 QQ 号不要同时在其它 QQ 客户端登录。
+1. 「设置 → QQ 账号登录」完成登录：Lagrange 点「扫码登录（获取二维码）」后用手机 QQ 扫码；NapCat / LLOneBot 可扫协议端 WebUI 二维码或使用快速登录。
+2. 「设置 → 协议端连接」点「检查协议端状态」，看到「连接：已建立」即可。该 QQ 号不要同时在其它 QQ 客户端登录。
 
 ---
 
@@ -847,17 +833,13 @@ recharge/res-<id>.json  agent → 插件（{"ok":true,"orderId":"…","balanceAf
 BrowserSkill 的安装方式、CLI 路径和插件结构**可能随版本变化**，所以这里不写死路径——直接把下面这段提示词发给 DSH 里的 AI（或任何能执行命令的 AI），让它自己安装、配置并验证，再按它的提示操作：
 
 ```text
-请帮我在本机安装并配置 QQ 群管理插件（dsh-qqbot-guard）的「API 余额充值」能力。
+为 dsh-qqbot-guard 配置「API 余额充值」（浏览器自动化）。只执行必要步骤，不要复述过程。
 
-要求：
-1. 阅读 https://github.com/Tencent/BrowserSkill 的官方安装说明（README / AGENT_INSTALL.md），
-   按当前版本安装浏览器控制 CLI（bsk）和对应浏览器扩展；
-2. 把 BrowserSkill 的 DSH 插件（@wxg-prc-cpg/browser-skill-dsh-plugin）装进当前 DSH profile，
-   并按官方说明把 CLI 的实际安装路径配置给插件（如 bskPath）——不要硬编码旧路径，以实际安装结果为准；
-3. 验证：bsk --version、bsk status，以及在 DSH 对话里发 /browser-skill 打开一个测试页面，确认浏览器可控；
-4. 确认浏览器已登录模型平台（例如 platform.deepseek.com）；没登录就提醒我手动登录；
-5. 完成后告诉我下一步要做什么：如何安装/连接浏览器扩展、是否需要重启 DSH、把哪些成员加入信任名单，
-   以及如何在群里测试「充值 50 支付宝」。
+1. 安装 BrowserSkill：按 https://github.com/Tencent/BrowserSkill 当前 README / AGENT_INSTALL.md 安装 bsk CLI 与浏览器扩展（路径以实际安装结果为准）。
+2. 将 DSH 插件 @wxg-prc-cpg/browser-skill-dsh-plugin 安装到当前 profile，并把 bsk 的实际路径配置为 bskPath。
+3. 验证：bsk --version、bsk status 正常；在 DSH 发 /browser-skill 确认浏览器可控。
+4. 确认浏览器已登录模型平台（如 platform.deepseek.com）；未登录则提醒我手动登录。
+5. 最后用不超过 5 行告知：是否需要重启 DSH、如何确认扩展已连接、充值测试方式（群里 @机器人 充值 50 支付宝）。
 ```
 
 > AI 跑完后会告诉你接下来怎么操作（通常是：在浏览器里打开扩展确认「已连接」→ 重启 DSH → 在群里测试）。**不要**手动照抄任何路径去改 `cordis.patch.yml`，除非 AI 明确让你改——路径以实际安装位置为准。

@@ -66,17 +66,47 @@ test('firstCommandToken：去掉引号只取第一个 token', () => {
   assert.equal(firstCommandToken(''), '');
 });
 
-test('candidateWsUrls：本机 Lagrange 自动补 8080/8081 候选，远程地址不乱加', () => {
+test('candidateWsUrls：本机候选使用正向 WebSocket 端口，不把反向 8080 当候选', () => {
   const local = candidateWsUrls({ backend: 'lagrange', wsUrlByBackend: { lagrange: 'ws://127.0.0.1:8081' } });
-  assert.equal(local[0], 'ws://127.0.0.1:8081', '用户填的地址排第一');
-  assert.ok(local.includes('ws://127.0.0.1:8080'), '应补上 Lagrange 默认端口 8080');
+  assert.deepEqual(local, ['ws://127.0.0.1:8081'], 'Lagrange 正向 WS 默认 8081');
+  const customLocal = candidateWsUrls({ backend: 'lagrange', wsUrlByBackend: { lagrange: 'ws://127.0.0.1:9999' } });
+  assert.equal(customLocal[0], 'ws://127.0.0.1:9999', '用户填的地址排第一');
+  assert.ok(customLocal.includes('ws://127.0.0.1:8081'), '补上正向 WS 默认端口 8081');
+  assert.ok(!customLocal.includes('ws://127.0.0.1:8080'), '反向 WebSocket 8080 不应作为正向候选');
   const remote = candidateWsUrls({ backend: 'lagrange', wsUrlByBackend: { lagrange: 'ws://10.0.0.9:9000' } });
   assert.deepEqual(remote, ['ws://10.0.0.9:9000'], '远程地址只保留用户填的');
   assert.deepEqual(candidateWsUrls({ backend: 'napcat', wsUrlByBackend: { napcat: 'ws://127.0.0.1:3001' } }),
     ['ws://127.0.0.1:3001', 'ws://127.0.0.1:3000']);
 });
 
-test('parseLagrangeConfig：兼容 WebSocket 对象与 Servers 数组两种布局', () => {
+test('parseLagrangeConfig：新版 Implementations 布局按 ForwardWebSocket 取端口', () => {
+  const cfg = parseLagrangeConfig(JSON.stringify({
+    Implementations: [
+      { Type: 'ReverseWebSocket', Host: '127.0.0.1', Port: 9000, Suffix: '/onebot/v11/ws', Token: 'r' },
+      { Type: 'ForwardWebSocket', Host: '127.0.0.1', Port: 8081, Token: 'f' },
+      { Type: 'HttpPost', Host: '127.0.0.1', Port: 9001 },
+      { Type: 'Http', Host: '127.0.0.1', Port: 8083 },
+    ],
+  }));
+  assert.equal(cfg.port, 8081, '必须取 ForwardWebSocket 的端口');
+  assert.equal(cfg.token, 'f');
+  assert.equal(cfg.forwardPort, 8081);
+  assert.equal(cfg.httpPort, 8083, 'Http 也是 Lagrange 监听端口，单独记录');
+  assert.equal(cfg.outboundPort, 9000, 'ReverseWebSocket / HttpPost 的端口是对端地址，只作诊断，不采用');
+  assert.deepEqual(cfg.outboundTypes, ['ReverseWebSocket', 'HttpPost']);
+  assert.equal(cfg.wsEnabled, true);
+  assert.deepEqual(cfg.implementationTypes, ['ReverseWebSocket', 'ForwardWebSocket', 'HttpPost', 'Http']);
+
+  // 只启用了反向 WebSocket / HttpPost：正向 WS 未启用，且它们的端口不能当作 Lagrange 端口
+  const reverseOnly = parseLagrangeConfig({
+    Implementations: [{ Type: 'ReverseWebSocket', Port: 9000 }, { Type: 'HttpPost', Port: 9002 }],
+  });
+  assert.equal(reverseOnly.wsEnabled, false);
+  assert.equal(reverseOnly.port, 0, '对端端口不能作为插件连接端口');
+  assert.equal(reverseOnly.outboundPort, 9000);
+});
+
+test('parseLagrangeConfig：兼容旧版 WebSocket 对象与 Servers 数组布局', () => {
   const modern = parseLagrangeConfig(JSON.stringify({
     Account: { Uin: 123456, AutoReconnect: false },
     WebSocket: { Enabled: true, Host: '0.0.0.0', Port: 8080, Token: 'tk' },
@@ -150,7 +180,7 @@ test('协议端预设：默认 Lagrange，未知 id 回退 Lagrange', () => {
 
 test('resolveBackendConfig：用户填写优先，留空用预设', () => {
   const lagrange = resolveBackendConfig({ backend: 'lagrange', wsUrl: '' });
-  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8080');
+  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8081');
   const napcat = resolveBackendConfig({ backend: 'napcat', wsUrl: '' });
   assert.equal(napcat.wsUrl, 'ws://127.0.0.1:3001');
   assert.equal(napcat.webuiUrl, 'http://127.0.0.1:6099');
@@ -205,7 +235,7 @@ test('协议端隔离：选 Lagrange 不会沿用 NapCat 的地址和启动命�
     wsUrl: 'ws://127.0.0.1:3001',
     startCommand: 'C:\\napcat\\napcat.bat -q 123',
   });
-  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8080');
+  assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8081');
   assert.equal(lagrange.startCommand, '');
 
   const napcat = resolveBackendConfig({
