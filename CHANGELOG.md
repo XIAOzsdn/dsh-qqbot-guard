@@ -1,6 +1,29 @@
 # 更新记录
 
-> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.13**。
+> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.14**。
+
+## v1.7.14
+
+### 修复：协议端启动后 5 秒左右自行退出
+
+**现象**：插件拉起 Lagrange.OneBot 后，进程数秒内自行退出，控制台只剩两行：版本信息 + `Warn: MagicSigner is not available, sign may be failed`，面板显示「进程：未运行 / 端口：未监听」，当天 5 次自动拉起全部失败。
+
+**根因**：
+
+- Lagrange 登录阶段依赖签名服务（`appsettings.json → SignServerUrl`）；签名服务不可用或本机未安装 QQ NT 客户端时 `MagicSigner` 不可用，登录失败后进程自行退出，并非插件杀掉进程
+- 插件原先用 `stdio: ['ignore', ...]` 拉起协议端，stdin 立即 EOF，控制台交互型协议端也可能因此提前退出
+
+**修复**：
+
+- `spawnBackend()` 改为保持 stdin 打开（`['pipe', 'pipe', 'pipe']`），并对 stdin 接住 EPIPE，避免 stdin EOF 触发协议端退出
+- 新增秒退诊断 `handleBackendExit()`：进程在 60 秒内退出时记录存活秒数、退出码与控制台末尾输出；识别到 `MagicSigner / SignServer / QSign / 签名` 关键字时直接给出结论与处理路径（配置 `SignServerUrl`，或改用 NapCat / LLOneBot）
+- 手动「立即启动协议端」与自动拉起共用同一套秒退诊断
+- `parseLagrangeConfig()` 新增 `signServerUrl` 字段；诊断「配置告警」新增：协议端未配置签名服务时提示 MagicSigner 不可用会导致秒退
+- 连续 2 次秒退后停止自动拉起（审计记 `BACKEND_CRASH_LOOP`），不再反复闪退、不再空耗当日拉起次数；协议端就绪后计数清零
+
+### 验证
+
+- `npm run validate` 10/10 PASS；`npm test` 305/305 pass（新增 `signServerUrl` 解析用例）
 
 ## v1.7.13
 
