@@ -1,6 +1,24 @@
 # 更新记录
 
-> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.14**。
+> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.15**。
+
+## v1.7.15
+
+### 修复：WebUI 地址写死预设、跨协议端沿用旧配置导致「协议端不可达」
+
+**现象**：协议端已登录成功，面板仍显示「协议端不可达」，实际是插件按写死的 WebUI 端口（6099）探测，与当前协议端不一致。
+
+**修复**：
+
+- **取消 WebUI 地址预设**：`napcat.webuiUrl` 默认留空，由插件实时读取协议端自己的 `webui.json`（端口 + 令牌），只有用户显式填写才覆盖
+- 实时发现范围扩大：启动命令目录及其上 5 级、常见安装目录（`%LOCALAPPDATA%\Programs\LLOneBot`、`%LOCALAPPDATA%\Programs\NapCat`、`~/LLOneBot`、`~/napcat`、`~/NapCat`、`C:\LLOneBot` 等），并覆盖 `napcat/config/webui.json`、`config/webui.json`、`data/config/webui.json`、`plugins/LLOneBot/data/config/webui.json` 及同目录 `webui*.json`
+- 面板切换协议端时清空 WebUI 地址（交给实时发现），WebSocket 地址与启动命令仍按协议端联动
+- 登录卡片状态由「协议端不可达」改为「WebUI 不可达」，并说明 WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket，WebUI 不通不影响连接
+- 连接前新增跨协议端兜底：所选协议端未监听时，探测本机其它协议端常见正向端口（3001 / 6700 / 8081），命中则自动纠正协议端类型与地址并写回设置（审计 `config`）
+
+### 验证
+
+- `npm run validate` 10/10 PASS；`npm test` 306/306 pass（新增：WebUI 地址不预设、用户填写地址保留、`127.0.0.1:3080` 自动补 `http://`、纯协议端默认无 WebUI）
 
 ## v1.7.14
 
