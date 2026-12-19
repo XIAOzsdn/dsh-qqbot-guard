@@ -1522,7 +1522,7 @@ function renderSettings(el) {
 
     <div class="card">
       <h3>协议端连接（OneBot / NapCat） <span class="sub">收发消息、群成员花名册、群公告都走这里</span></h3>
-      <p class="hint" style="line-height:1.8">默认协议端为 <b>LLOneBot</b>（QQNT 插件，正向 WebSocket 默认 <span class="mono">ws://127.0.0.1:3001</span>）；NapCat 同为 <span class="mono">3001</span>。Lagrange.OneBot 官方已停止 OneBot 版本维护（中央 SignServer 已终止），保留在列表末位：仍可使用，但需自备签名服务（自建或第三方 SignServer），需要一定专业能力。插件会读取协议端配置自动校正端口；点「自动探测」可直接把端口和 token 填好；协议端没起时可按「启动命令」自动拉起。</p>
+      <p class="hint" style="line-height:1.8">默认协议端为 <b>LLOneBot</b>（QQNT 插件，正向 WebSocket 默认 <span class="mono">ws://127.0.0.1:3001</span>），NapCat 同为 <span class="mono">3001</span>。Lagrange.OneBot 列于末位：官方 V1 OneBot 分支已停止维护，中央 SignServer 终止服务，该实现仍可运行，但登录须由自建或第三方 SignServer 提供签名。插件会读取协议端配置自动校正端口；点「自动探测」可直接补齐端口与 token；协议端未运行时可按「启动命令」自动拉起。</p>
       <div class="row">
         <label class="check"><input id="s-napcat-enabled" type="checkbox" ${napcat.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用成员目录</label>
         <label class="check"><input id="s-napcat-detect" type="checkbox" ${napcat.autoDetect !== false ? 'checked' : ''} ${disabledAttr(ro)}>连不上时自动探测地址</label>
@@ -1537,7 +1537,7 @@ function renderSettings(el) {
             <option value="napcat" ${napcat.backend === 'napcat' ? 'selected' : ''}>NapCat</option>
             <option value="gocqhttp" ${napcat.backend === 'gocqhttp' ? 'selected' : ''}>go-cqhttp</option>
             <option value="custom" ${napcat.backend === 'custom' ? 'selected' : ''}>自定义 OneBot v11</option>
-            <option value="lagrange" ${napcat.backend === 'lagrange' ? 'selected' : ''}>Lagrange.OneBot（官方已停止 OneBot 版本维护，需自备签名服务）</option>
+            <option value="lagrange" ${napcat.backend === 'lagrange' ? 'selected' : ''}>Lagrange.OneBot（V1 OneBot 分支停止维护）</option>
           </select>
         </label>
         <label class="field"><span>WebSocket 地址</span><input id="s-napcat-url" value="${esc(((napcat.wsUrlByBackend || {})[napcat.backend || 'llonebot']) || ((napcat.backend || 'llonebot') === 'custom' ? (napcat.wsUrl || '') : ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' }[napcat.backend || 'llonebot'] || '')))}" placeholder="ws://127.0.0.1:3001" ${disabledAttr(ro)}></label>
