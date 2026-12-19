@@ -1,6 +1,30 @@
 # 更新记录
 
-> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.12**。
+> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.13**。
+
+## v1.7.13
+
+### 协议端状态改为按「进程」判定，不再只依赖端口
+
+**变更**：新增 `findRunningProcess()`（Windows 用 PowerShell 读进程表，Linux / macOS 用 `ps`），按进程名识别协议端是否运行（启动命令里的可执行文件名 + 各协议端常见进程名：Lagrange.OneBot / napcat.node / NapCatWinBootMain / LLOneBot / gocqhttp），结果带 PID、进程名、路径，短 TTL 缓存。
+
+**状态结论（专业表述）**：
+
+- 已连接：「协议端进程运行中，OneBot WebSocket 连接已建立。」
+- 进程运行中但未连接：「协议端进程运行中，但 OneBot WebSocket 连接失败，请检查配置是否正确。」
+- 未检测到进程：「协议端进程未运行，请启动后重试。」
+
+连接失败（`start()` 重试）与扫码失败提示统一按此结论输出；端口探测只用于自动纠正连接地址与自动拉起去重，不再作为「协议端是否启动」的唯一依据。
+
+### 提示文案统一为专业术语
+
+- 诊断面板：「配置提示」「配置告警」「上次结果」「连接：已建立 / 未建立」「进程：运行中（PID xxx · 名称）/ 未运行」
+- `appsettings.json` 告警改为：正向 WebSocket 未启用、端口与当前设置不一致、`Account.AutoReconnect = false`、`QrCode.Console = false`
+- 手动启动、二维码获取、自动启动相关提示同步改为技术表述
+
+### 验证
+
+- `npm run validate` 10/10 PASS；`npm test` 303/303 pass（新增 `findRunningProcess`、`describeBackendState`、`fetchConsoleQr` 提示文本用例）
 
 ## v1.7.12
 

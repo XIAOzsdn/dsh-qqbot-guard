@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime, candidateWsUrls, parseLagrangeConfig } from '../lib/onebot-backend.js';
+import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime, candidateWsUrls, parseLagrangeConfig, findRunningProcess } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
 import { BotManager } from '../lib/bot.js';
 
@@ -241,6 +241,59 @@ test('resolveLiveBackend：能直接识别已在运行的本机协议端地址',
     assert.equal(await bot.anyBackendListening(cfg), `ws://127.0.0.1:${port}`);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('findRunningProcess：按进程名识别运行中的进程，不依赖端口', async () => {
+  const hit = await findRunningProcess(['node']);
+  assert.equal(hit.running, true);
+  assert.ok(hit.pid > 0, '应返回 PID');
+  const miss = await findRunningProcess(['qqg-definitely-no-such-process']);
+  assert.equal(miss.running, false);
+  assert.equal(miss.pid, 0);
+});
+
+test('describeBackendState：进程运行中未连接提示检查配置；无进程提示启动协议端', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-state-'));
+  try {
+    const { bot } = makeTestBot(dir);
+    // 场景 1：有进程（用当前子进程句柄模拟）但未连接
+    bot.napcatTransport = undefined;
+    bot.backendChild = { pid: process.pid, exitCode: null, killed: false };
+    const running = await bot.describeBackendState(bot.store.settings.napcat);
+    assert.equal(running.state, 'running-not-connected');
+    assert.equal(running.processRunning, true);
+    assert.match(running.message, /协议端进程运行中/u);
+    assert.match(running.message, /检查配置/u);
+
+    // 场景 2：没有进程（用不存在的进程名，结果确定）
+    bot.backendChild = undefined;
+    bot.procCache = { key: '', at: 0, result: null };
+    const cfg = {
+      backend: 'custom', enabled: true,
+      wsUrl: 'ws://127.0.0.1:9',
+      startCommand: 'C:\\qqg-no-such-backend.exe',
+      startCommandByBackend: { custom: 'C:\\qqg-no-such-backend.exe' },
+    };
+    const none = await bot.describeBackendState(cfg);
+    assert.equal(none.state, 'not-running');
+    assert.equal(none.processRunning, false);
+    assert.equal(none.message, '协议端进程未运行，请启动后重试。');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('fetchConsoleQr：协议端未运行且无启动命令时给出专业提示', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qqg-noqr-'));
+  try {
+    const { bot } = makeTestBot(dir);
+    const cfg = { backend: 'custom', enabled: true, wsUrl: 'ws://127.0.0.1:9', startCommand: '', startCommandByBackend: { custom: '' } };
+    const r = await bot.fetchConsoleQr(cfg, 3_000);
+    assert.equal(r.ok, false);
+    assert.equal(r.error, '协议端进程未运行，且未配置启动命令。请启动协议端后重试，或配置启动命令。');
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

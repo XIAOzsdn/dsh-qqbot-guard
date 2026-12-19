@@ -1904,18 +1904,20 @@ function renderSettings(el) {
       return;
     }
     const d = r.data || {};
-    const alive = d.childAlive ? `运行中（pid ${d.childPid}）` : (d.pidFile ? `运行中（pid ${d.pidFile}）` : '未运行');
+    const proc = d.processRunning
+      ? `运行中（PID ${d.processPid || '-'}${d.processName ? ' · ' + d.processName : ''}）`
+      : '未运行';
     const parts = [
-      `进程：${alive}`,
+      `进程：${proc}`,
       `端口：${d.portOpen ? `已监听${d.openUrl ? `（${d.openUrl}）` : ''}` : '未监听'}`,
-      `连接：${d.wsConnected ? `已连上${d.wsUrlActive ? `（${d.wsUrlActive}）` : ''}` : (d.connectError ? `未连上（${d.connectError}）` : '未连上')}`,
+      `连接：${d.wsConnected ? `已建立${d.wsUrlActive ? `（${d.wsUrlActive}）` : ''}` : '未建立'}`,
       `自动启动：${d.autoStart ? '已开启' : '未开启'}`,
       `今日已拉起：${(d.budget && d.budget.count) || 0}/${(d.budget && d.budget.max) || 0} 次`,
     ];
-    if (d.reason) parts.push(`未启动原因：${d.reason}`);
+    if (d.reason) parts.push(`配置提示：${d.reason}`);
     if (d.lastError && d.lastError !== d.reason) parts.push(`上次结果：${d.lastError}`);
-    if (d.warnings && d.warnings.length) parts.push(`配置提醒：${d.warnings.join('；')}`);
-    if (out) out.textContent = parts.join(' · ');
+    if (d.warnings && d.warnings.length) parts.push(`配置告警：${d.warnings.join(' ')}`);
+    if (out) out.textContent = [d.stateMessage || '', parts.join(' · ')].filter(Boolean).join(' ｜ ');
   }
 
   $('s-napcat-diag')?.addEventListener('click', () => { void showBackendDiag(); });

@@ -2189,24 +2189,33 @@ window.__ModuleLoader__.load({
             h(Btn, { disabled: !!(napTest && napTest.busy), onClick: function () { void runBackendStart(); } }, '立即启动协议端'),
             h(Btn, { onClick: function () { void loadBackendDiag(); } }, '检查协议端状态')),
           backendDiag ? h('div', { className: 'qqg-note' },
+            backendDiag.stateMessage
+              ? h('div', {
+                style: {
+                  marginBottom: 4,
+                  fontWeight: 600,
+                  color: backendDiag.state === 'connected' ? '#1f9e4f' : (backendDiag.state === 'running-not-connected' ? '#b02020' : '#b45309'),
+                },
+              }, backendDiag.stateMessage)
+              : null,
             h('div', null,
-              '进程：' + (backendDiag.childAlive
-                ? '运行中（pid ' + backendDiag.childPid + '）'
-                : (backendDiag.pidFile ? '运行中（pid ' + backendDiag.pidFile + '，来自 PID 文件）' : '未运行'))
+              '进程：' + (backendDiag.processRunning
+                ? ('运行中（PID ' + (backendDiag.processPid || '-') + (backendDiag.processName ? ' · ' + backendDiag.processName : '') + '）')
+                : '未运行')
               + ' · 端口：' + (backendDiag.portOpen ? ('已监听' + (backendDiag.openUrl ? '（' + backendDiag.openUrl + '）' : '')) : '未监听')
               + ' · 连接：' + (backendDiag.wsConnected
-                ? ('已连上' + (backendDiag.wsUrlActive ? '（' + backendDiag.wsUrlActive + '）' : ''))
-                : (backendDiag.connectError ? ('未连上（' + backendDiag.connectError + '）') : '未连上'))
+                ? ('已建立' + (backendDiag.wsUrlActive ? '（' + backendDiag.wsUrlActive + '）' : ''))
+                : (backendDiag.connectError ? ('未建立（' + backendDiag.connectError + '）') : '未建立'))
               + ' · 自动启动：' + (backendDiag.autoStart ? '已开启' : '未开启')
               + ' · 今日已拉起：' + ((backendDiag.budget && backendDiag.budget.count) || 0) + '/' + ((backendDiag.budget && backendDiag.budget.max) || 0) + ' 次'),
             backendDiag.reason
-              ? h('div', { style: { color: '#b45309', marginTop: 4 } }, '未启动原因：' + backendDiag.reason)
+              ? h('div', { style: { color: '#b45309', marginTop: 4 } }, '配置提示：' + backendDiag.reason)
               : null,
             (backendDiag.lastError && backendDiag.lastError !== backendDiag.reason)
               ? h('div', { style: { color: '#b02020', marginTop: 4 } }, '上次结果：' + backendDiag.lastError)
               : null,
             (backendDiag.warnings || []).length
-              ? h('div', { style: { color: '#b45309', marginTop: 4 } }, '配置提醒：' + backendDiag.warnings.join('；'))
+              ? h('div', { style: { color: '#b45309', marginTop: 4 } }, '配置告警：' + backendDiag.warnings.join(' '))
               : null,
             backendDiag.tail
               ? h('pre', { className: 'qqg-mono', style: { whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto', marginTop: 6 } }, backendDiag.tail)
