@@ -174,15 +174,20 @@ test('findQrImageFile：只认新鲜且是图片的 qrcode.png', () => {
   }
 });
 
-test('协议端预设：默认 Lagrange，未知 id 回退 Lagrange', () => {
+test('协议端预设：默认 LLOneBot，Lagrange 排最后，未知 id 回退 LLOneBot', () => {
   assert.equal(resolveBackendProfile('lagrange').id, 'lagrange');
   assert.equal(resolveBackendProfile('napcat').webuiUrl, 'http://127.0.0.1:6099');
   assert.equal(resolveBackendProfile('llonebot').id, 'llonebot');
   assert.equal(resolveBackendProfile('gocqhttp').wsUrl, 'ws://127.0.0.1:6700');
-  // 空值 / 未知值都回退默认 Lagrange
-  assert.equal(resolveBackendProfile('').id, 'lagrange');
-  assert.equal(resolveBackendProfile('whatever').id, 'lagrange');
+  // 空值 / 未知值都回退默认 LLOneBot
+  assert.equal(resolveBackendProfile('').id, 'llonebot');
+  assert.equal(resolveBackendProfile('whatever').id, 'llonebot');
   assert.ok(Object.keys(BACKENDS).includes('custom'));
+  // 下拉顺序：LLOneBot 在首位，Lagrange 在末位（官方已停止 OneBot 版本维护）
+  const ids = Object.keys(BACKENDS);
+  assert.equal(ids[0], 'llonebot');
+  assert.equal(ids[ids.length - 1], 'lagrange');
+  assert.match(BACKENDS.lagrange.label, /停止 OneBot 版本维护/u);
 });
 
 test('resolveBackendConfig：用户填写优先，留空用预设', () => {
