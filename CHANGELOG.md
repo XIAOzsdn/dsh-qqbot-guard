@@ -1,6 +1,20 @@
 # 更新记录
 
-> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.15**。
+> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.16**。
+
+## v1.7.16
+
+### 新增：协议端启动命令自动搜索
+
+- 新增 `searchBackendCommand(backendId)`：按协议端类型搜索本机可执行文件，先精确命中常见安装位置（`%LOCALAPPDATA%\Programs\LLOneBot`、`%LOCALAPPDATA%\Programs\NapCat`、`~/LLOneBot`、`~/napcat`、`C:\LLOneBot`、`C:\napcat`、`C:\Lagrange`、`C:\D:\` 等），未命中再在授权根目录做 2 层浅扫描，跳过系统与缓存目录
+- 各协议端识别文件名：LLOneBot `LLOneBot.exe / .bat`；NapCat `napcat.bat / NapCatWinBootMain.exe / napcat.exe / launcher.bat`；Lagrange `Lagrange.OneBot.exe`；go-cqhttp `gocqhttp.exe / go-cqhttp.exe`
+- 新增 `detectStartCommand(cfg)`：优先取运行中协议端进程的真实路径，其次目录扫描
+- 「检查协议端状态」与「立即启动协议端」都会自动补齐启动命令：诊断接口返回 `detectedCommand`，面板自动填入；点击启动时若命令为空会先搜索、命中即写回设置再启动
+- 启动命令输入框占位文案改为「留空 = 插件自动搜索协议端可执行文件」
+
+### 验证
+
+- `npm run validate` 10/10 PASS；`npm test` 307/307 pass（新增：`searchBackendCommand` 未知类型返回空串、命中必须是 exe/bat）
 
 ## v1.7.15
 
