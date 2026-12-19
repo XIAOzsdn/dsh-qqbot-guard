@@ -359,9 +359,10 @@ test('describeBackendState：进程运行中未连接提示检查配置；无进
       startCommandByBackend: { custom: 'C:\\qqg-no-such-backend.exe' },
     };
     const none = await bot.describeBackendState(cfg);
-    assert.equal(none.state, 'not-running');
+    // 自定义协议端没有已知进程名，不做进程检测：不再谎报「进程未运行」，改为提示确认协议端已在运行
+    assert.equal(none.state, 'unknown');
     assert.equal(none.processRunning, false);
-    assert.equal(none.message, '协议端进程未运行，请启动后重试。');
+    assert.match(none.message, /自定义协议端/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
