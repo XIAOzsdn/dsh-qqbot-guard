@@ -604,32 +604,39 @@ AI 安装完成后，你需要手动完成两件事：
 
 ### AI 一键填写手动连接参数（可选，v1.7.16 新增）
 
-不改代码。把下面这段发给 AI（无需图形界面能力），它读本机真实数据、直接写插件的数据文件。
+不改代码。把下面这段发给 AI（不需要图形界面），它会自己找文件、自己改数据。
 
 ```text
-读取本机协议端真实配置，写入 dsh-qqbot-guard 的「完全手动模式」数据。只操作本地文件，不改协议端配置，不上传数据。
+给 dsh-qqbot-guard 配置「完全手动模式」。自己按文件名查找，不要假设固定安装路径；只改本地文件，不改协议端配置。
 
-一、找到插件的数据文件（settings.json）
-- Windows：C:\Users\<用户名>\qqbot-guard\<profile>\qqbot-guard\settings.json
-- Linux / macOS：~/qqbot-guard/<profile>/qqbot-guard/settings.json
-- <profile> 默认 _default；用 dsh --profile web 部署时为 web。不确定就递归搜索：
-  Windows: Get-ChildItem "$HOME\qqbot-guard" -Recurse -Filter settings.json
-  Linux/macOS: find ~/qqbot-guard -name settings.json
-- 只改这一个文件，别新建、别动同目录的 state.json / announcements.json / audit.jsonl。
+一、定位文件（都靠文件名与进程自己找）
+- 插件数据文件：settings.json（插件数据目录内，与 state.json、announcements.json、audit.jsonl 同目录）。
+  定位方式：搜 qqbot-guard 目录下的 settings.json；或从 dsh 进程 --profile 参数推出 profile 名，取同级 settings.json。
+  只改 settings.json，不要动 state.json / announcements.json / audit.jsonl。
+- 协议端：先查运行中进程（LLBot: llbot；NapCat: napcat / NapCatWinBootMain；go-cqhttp: gocqhttp）拿可执行文件路径，
+  再在其安装目录内按文件名找：
+  - 正向 WS：onebot11_*.json（LLBot 常在 data/config/，NapCat 常在 config/）
+  - LLBot 主配置：default_config.json（含 webui.host / webui.port），WebUI 密码：webui_token.txt
+  - NapCat WebUI：webui.json（含 port / token）
 
-二、找协议端可执行文件绝对路径（进程优先，找不到再扫安装目录）
-- LLBot（原名 LLOneBot）：进程 llbot / LLBot / LuckyLilliaBot，程序 llbot.exe
-- NapCat：进程 napcat / NapCatWinBootMain / napcat.exe
-- go-cqhttp：进程 gocqhttp
+二、读协议端真实值（禁止用默认值猜）
+- onebot11_*.json：LLBot 取 enableWs / wsPort / token；NapCat 取 network.websocketServers[] 中 enable=true 的 port / token
+- default_config.json：取 webui.host / webui.port；webui.json：取 port / token
+- 没有启用的正向 WS：告诉我该开哪一项，不要自己改协议端配置
 
-三、读协议端真实参数（取实际值，禁止用默认值猜）
-- 正向 WS：LLBot 读 <安装目录>/data/config/onebot11_<QQ号>.json 的 enableWs、wsPort、token；
-  NapCat 读 <安装目录>/config/onebot11_<QQ号>.json 的 network.websocketServers[] 中 enable=true 的 port、token
-  没有启用的正向 WS 就告诉我该开哪一项，不要自己改协议端配置。
-- WebUI：LLBot 读 <安装目录>/bin/llbot/default_config.json 的 webui.host、webui.port（密码在 bin/llbot/data/webui_token.txt）；
-  NapCat 读 <安装目录>/napcat/config/webui.json 的 port、token
-
-四、写入 settings.json 的 napcat 字段（键名必须一字不差，值按三填写）
+三、改 settings.json 里的 napcat 对象（原代码 → 修改后）
+原代码可能是这样（字段顺序、有无都可能不同，按 key 定位，不要整段替换）：
+{
+  "napcat": {
+    "enabled": true,
+    "backend": "llonebot",
+    "wsUrl": "ws://127.0.0.1:3001",
+    "webuiUrl": "",
+    "token": "",
+    "startCommand": ""
+  }
+}
+改成（保留原有其它 key，只增改下面这些）：
 {
   "napcat": {
     "enabled": true,
@@ -647,23 +654,23 @@ AI 安装完成后，你需要手动完成两件事：
     "webuiUrl": "http://127.0.0.1:3080"
   }
 }
-填写规则：
-- manualMode 必须为 true（关闭自动探测与地址纠正）；enabled 必须为 true。
-- backend 固定 "custom"，避免被协议端预设覆盖。
-- wsHost / wsPort / wsPath 来自三；wsUrl 必须写成 ws://<wsHost>:<wsPort><wsPath>，三者要与它一致。
-- token 填三读到的 token，没有就空字符串。
-- startCommand 只写可执行文件绝对路径（反斜杠要转义成 \\），startArgs 写启动参数，没有就空字符串。
-- webuiHost / webuiPort 来自三；webuiUrl 写成 http://<webuiHost>:<webuiPort>。
-- 其它已有字段一律保留，不要删除，不要重置成默认值。
+逐项规则：
+- manualMode: true（必须，关闭自动探测与地址纠正）；backend: "custom"（必须，避免被协议端预设覆盖）；enabled: true。
+- wsHost / wsPort / wsPath 取第二步的值；wsUrl 必须等于 ws://<wsHost>:<wsPort><wsPath>。
+- token 取第二步；没有就空字符串。
+- startCommand 只写可执行文件绝对路径，反斜杠写成 \\；startArgs 写启动参数，没有就空字符串。
+- webuiHost / webuiPort 取第二步；webuiUrl 必须等于 http://<webuiHost>:<webuiPort>。
+- 其它已有 key 一律保留，不要删除、不要重置为默认值；写完保证 JSON 可被解析。
 
-五、生效与自检
-- 直接改文件后需重启宿主：dsh plugin --profile <profile> ... 或重启 dsh web，再点一次连接即可。
-- 写完后输出一张表：键名 / 值 / 来源文件与字段（≤10 行）。
-- 若连接报「端口不可连」：协议端未启动或未启用正向 WS，或端口与 wsPort 不一致，回到三核对该端口后改 wsPort 与 wsUrl；
-  报「连接失败」：token 不对，回到三核对后改 token。
+四、生效与自检
+- 插件只在启动时读 settings.json：改完重启 dsh web（或重载插件）才生效。
+- 输出一张表：key / 值 / 来源文件与字段（≤10 行），并附改前改后两段 JSON 片段供我核对。
+- 报「端口不可连」：协议端未启动或未启用正向 WS，或与 wsPort 不一致 → 改 wsPort 与 wsUrl；
+  报「连接失败」：token 不对 → 改 token。
 ```
 
-> 关键：写的是 `settings.json` 里的 `napcat.*` 键，不是界面；`manualMode=true` + `backend="custom"` 保证插件不覆盖你填的值。
+> 只给文件名与字段，不给固定路径——协议端和插件的安装位置都不固定，让 AI 自己按文件名查；改的是 `settings.json` 里的 `napcat.*`，不是界面。
+
 
 
 ---
