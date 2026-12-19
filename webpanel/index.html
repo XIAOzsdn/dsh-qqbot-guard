@@ -19,23 +19,17 @@
         </div>
       </div>
       <form id="setup-form" autocomplete="off">
-        <p class="hint">密码至少 8 位，必须同时包含字母和数字，且两个角色的密码不能相同。</p>
-        <label>最高管理员密码
-          <input id="setup-admin" type="password" placeholder="字母 + 数字" required>
+        <p class="hint">密码至少 8 位，必须同时包含字母和数字。</p>
+        <label>面板密码
+          <input id="setup-password" type="password" placeholder="字母 + 数字" required>
         </label>
-        <label>确认最高管理员密码
-          <input id="setup-admin2" type="password" required>
-        </label>
-        <label>普通管理员密码
-          <input id="setup-operator" type="password" placeholder="字母 + 数字" required>
-        </label>
-        <label>确认普通管理员密码
-          <input id="setup-operator2" type="password" required>
+        <label>确认面板密码
+          <input id="setup-password2" type="password" required>
         </label>
         <button class="btn primary block" type="submit">保存并进入控制台</button>
         <p id="setup-error" class="error"></p>
       </form>
-      <p class="hint">最高管理员拥有全部权限；普通管理员只能修改违规词、模糊别名和入群欢迎语。</p>
+      <p class="hint">整个插件只有一个管理账户，登录后拥有全部权限；请妥善保管密码。</p>
     </div>
   </div>
 
@@ -50,12 +44,12 @@
       </div>
       <form id="login-form" autocomplete="off">
         <label>访问密码
-          <input id="login-password" type="password" placeholder="最高管理员或普通管理员密码" required>
+          <input id="login-password" type="password" placeholder="面板密码" required>
         </label>
         <button class="btn primary block" type="submit">登录</button>
         <p id="login-error" class="error"></p>
       </form>
-      <p class="hint">最高管理员可修改全部设置；普通管理员只能修改违规词与入群欢迎语。</p>
+      <p class="hint">登录后即可修改全部设置；所有改动自动保存并立即生效。</p>
     </div>
   </div>
 
@@ -94,6 +88,7 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+  <script src="/meteors.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
