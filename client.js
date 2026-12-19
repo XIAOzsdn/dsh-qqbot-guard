@@ -50,6 +50,64 @@ window.__ModuleLoader__.load({
       return NAPCAT_BACKENDS[id] || NAPCAT_BACKENDS.custom;
     }
 
+    /** 从 ws:// / http:// 地址里拆出主机、端口、路径（完全手动模式据此回填） */
+    function parseAddress(url, fallbackPort) {
+      var out = { host: '', port: String(fallbackPort || ''), path: '' };
+      var text = String(url || '').trim();
+      if (!text) return out;
+      var m = /^(?:wss?|https?):\/\/([^/:?#]+)(?::(\d+))?(\/[^?#]*)?/iu.exec(text);
+      var bare = /^([^/:?#]+):(\d+)?(\/[^?#]*)?$/u.exec(text);
+      if (!m) {
+        if (bare) {
+          out.host = bare[1] || '';
+          if (bare[2]) out.port = bare[2];
+          var barePath = String(bare[3] || '').replace(/\/+$/u, '');
+          out.path = barePath === '/' ? '' : barePath;
+          return out;
+        }
+        out.host = text.replace(/\/.*$/u, ''); // 只填了主机，例如 127.0.0.1
+        return out;
+      }
+      out.host = m[1] || '';
+      if (m[2]) out.port = m[2];
+      var tail = String(m[3] || '').replace(/\/+$/u, '');
+      out.path = tail === '/' ? '' : tail;
+      return out;
+    }
+
+    /** 拼地址：<scheme>://host:port[/path]（path 留空或只填 / 则不追加） */
+    function composeAddress(scheme, host, port, path, fallbackPort) {
+      var h = String(host || '').trim().replace(/^(?:wss?|https?):\/\//iu, '').replace(/\/.*$/u, '');
+      var portText = port;
+      var hm = /^([^:]+):(\d+)$/u.exec(h);
+      if (hm) {
+        h = hm[1];
+        if (!Number(portText)) portText = hm[2];
+      }
+      var hostText = h || '127.0.0.1';
+      var p = Math.round(Number(portText) || 0) || Number(fallbackPort) || 0;
+      var tail = String(path || '').trim();
+      tail = tail && tail !== '/' ? '/' + tail.replace(/^\/+/u, '') : '';
+      return scheme + '://' + hostText + (p ? ':' + p : '') + tail;
+    }
+
+    /** 从「路径 + 启动参数」里取出纯路径（保存时再拼回去，后端 shell:true 直接执行整条命令） */
+    function splitStartCommand(command, args) {
+      var cmd = String(command || '').trim();
+      var tail = String(args || '').trim();
+      if (tail && cmd && cmd.slice(-tail.length) === tail) {
+        return cmd.slice(0, cmd.length - tail.length).trim();
+      }
+      return cmd;
+    }
+
+    /** 启动命令 = 可执行文件路径 + 启动参数 */
+    function composeStartCommand(pathText, args) {
+      var p = String(pathText || '').trim();
+      var a = String(args || '').trim();
+      return a ? (p + ' ' + a).trim() : p;
+    }
+
     /** 协议端区块即时保存的防抖句柄（React onChange 逐字触发，避免逐字发请求） */
     var napcatSaveTimer = null;
     var NAPCAT_SAVE_DELAY_MS = 600;
@@ -1905,6 +1963,53 @@ window.__ModuleLoader__.load({
       /** 改本地草稿并自动提交（协议端相关控件专用，停手 600ms 后保存） */
       function setNapcat(path, value) {
         var next = setIn(draft, path, value);
+        // 地址与「主机 / 端口 / 路径」双向同步：完全手动模式靠这几个字段拼出实际地址
+        if (path === 'napcat.wsUrl') {
+          var wp = parseAddress(value, 3001);
+          if (wp.host) next = setIn(next, 'napcat.wsHost', wp.host);
+          if (wp.port) next = setIn(next, 'napcat.wsPort', Number(wp.port) || 0);
+          next = setIn(next, 'napcat.wsPath', wp.path || '');
+        } else if (path === 'napcat.webuiUrl') {
+          var hp = parseAddress(value, 3080);
+          next = setIn(next, 'napcat.webuiHost', hp.host || '');
+          next = setIn(next, 'napcat.webuiPort', Number(hp.port) || 0);
+        } else if (path === 'napcat.wsHost' || path === 'napcat.wsPort' || path === 'napcat.wsPath') {
+          var cfgNow = next.napcat || {};
+          var composed = composeAddress('ws', cfgNow.wsHost, cfgNow.wsPort, cfgNow.wsPath, 3001);
+          next = setIn(next, 'napcat.wsUrl', composed);
+          next = setIn(next, 'napcat.wsUrlByBackend.' + (cfgNow.backend || 'llonebot'), composed);
+        } else if (path === 'napcat.webuiHost' || path === 'napcat.webuiPort') {
+          var cfgW = next.napcat || {};
+          next = setIn(next, 'napcat.webuiUrl', composeAddress('http', cfgW.webuiHost, cfgW.webuiPort, '', 3080));
+        } else if (path === 'napcat.manualMode' && value) {
+          // 开启完全手动模式：把当前显示的地址固定成手填值（含该协议端那一份），避免被预设覆盖
+          var cfgM = next.napcat || {};
+          var bId = cfgM.backend || 'llonebot';
+          var urlNow = (cfgM.wsUrlByBackend || {})[bId]
+            || (bId === 'custom' ? (cfgM.wsUrl || '') : napcatBackendInfo(bId).ws);
+          var pin = parseAddress(urlNow, 3001);
+          next = setIn(next, 'napcat.wsHost', cfgM.wsHost || pin.host || '127.0.0.1');
+          next = setIn(next, 'napcat.wsPort', Number(cfgM.wsPort) || Number(pin.port) || 3001);
+          next = setIn(next, 'napcat.wsPath', cfgM.wsPath || pin.path || '');
+          var pinned = composeAddress('ws', next.napcat.wsHost, next.napcat.wsPort, next.napcat.wsPath, 3001);
+          next = setIn(next, 'napcat.wsUrl', pinned);
+          next = setIn(next, 'napcat.wsUrlByBackend.' + bId, pinned);
+          // WebUI 主机/端口同样固定下来并拼成地址
+          var webuiPin = parseAddress(cfgM.webuiUrl || napcatBackendInfo(bId).webui, 3080);
+          var wHost = cfgM.webuiHost || webuiPin.host || '127.0.0.1';
+          var wPort = Number(cfgM.webuiPort) || Number(webuiPin.port) || 3080;
+          next = setIn(next, 'napcat.webuiHost', wHost);
+          next = setIn(next, 'napcat.webuiPort', wPort);
+          next = setIn(next, 'napcat.webuiUrl', composeAddress('http', wHost, wPort, '', 3080));
+        } else if (path === 'napcat.startCommand' || path === 'napcat.startArgs') {
+          // 启动命令只存纯路径，参数单独存；保存时拼成一条命令（后端 shell:true 直接执行）
+          var before = draft.napcat || {};
+          var args = path === 'napcat.startArgs' ? value : (before.startArgs || '');
+          var pathText = path === 'napcat.startCommand' ? value : splitStartCommand(before.startCommand, before.startArgs);
+          var full = composeStartCommand(pathText, args);
+          next = setIn(next, 'napcat.startCommand', full);
+          next = setIn(next, 'napcat.startCommandByBackend.' + (before.backend || 'llonebot'), full);
+        }
         setDraft(next);
         saveNapcatSoon(next);
         return next;
@@ -1992,12 +2097,20 @@ window.__ModuleLoader__.load({
         setNapTest({ text: '已连接：' + (d.nickname || '未知账号') + '（' + (d.selfId || '-') + '），协议端可见 ' + ((d.groups || []).length) + ' 个群' });
       }
 
-      // 手动连接：直接按当前填写的地址与 Token 建连（自动连接仍是主路径）
+      // 手动连接：用「完全手动连接」区的手填参数建连（自动连接仍是主路径）
       async function runManualConnect() {
         var cfg = draft.napcat || {};
         var b = cfg.backend || 'llonebot';
-        var wsUrl = String((cfg.wsUrlByBackend || {})[b] || (b === 'custom' ? (cfg.wsUrl || '') : napcatBackendInfo(b).ws) || '').trim();
-        var body = { wsUrl: wsUrl };
+        var fallback = parseAddress(
+          (cfg.wsUrlByBackend || {})[b] || (b === 'custom' ? (cfg.wsUrl || '') : napcatBackendInfo(b).ws),
+          3001,
+        );
+        var host = String(cfg.wsHost || fallback.host || '').trim();
+        var port = Number(cfg.wsPort || fallback.port) || 0;
+        var path = String(cfg.wsPath || '').trim();
+        var wsUrl = String(cfg.wsUrl || '').trim();
+        // 优先按手填的主机/端口/路径建连；缺主机或端口时退回地址
+        var body = host && port ? { host: host, port: port, path: path } : { wsUrl: wsUrl };
         // 留空则不传 token，后端沿用已保存的 token
         if (String(napToken || '').trim()) body.token = String(napToken).trim();
         setNapConnecting(true);
@@ -2009,7 +2122,7 @@ window.__ModuleLoader__.load({
             return;
           }
           var d = r.data || {};
-          setNapTest({ text: d.message || ('已手动连接 ' + (d.wsUrl || wsUrl)) });
+          setNapTest({ text: d.message || ('已手动连接 ' + (d.wsUrl || wsUrl || composeAddress('ws', host, port, path, 3001))) });
         } finally {
           setNapConnecting(false);
         }
@@ -2123,6 +2236,23 @@ window.__ModuleLoader__.load({
       var sec = boot.security || {};
       var napcatCfg = draft.napcat || {};
       var napcatLive = boot.napcat || {};
+      // 完全手动连接：地址栏显示当前协议端地址；手填主机/端口/路径优先，留空则从地址反解
+      var napcatBackendId = napcatCfg.backend || 'llonebot';
+      var wsUrlShown = (napcatCfg.wsUrlByBackend || {})[napcatBackendId]
+        || (napcatBackendId === 'custom' ? (napcatCfg.wsUrl || '') : napcatBackendInfo(napcatBackendId).ws);
+      var wsFallback = parseAddress(wsUrlShown, 3001);
+      var wsParts = {
+        host: napcatCfg.wsHost || wsFallback.host || '127.0.0.1',
+        port: String(napcatCfg.wsPort || wsFallback.port || 3001),
+        path: napcatCfg.wsPath || wsFallback.path || '',
+      };
+      var webuiFallback = parseAddress(napcatCfg.webuiUrl || napcatBackendInfo(napcatBackendId).webui, 3080);
+      var webuiParts = {
+        host: napcatCfg.webuiHost || webuiFallback.host || '127.0.0.1',
+        port: String(napcatCfg.webuiPort || webuiFallback.port || 3080),
+      };
+      var startCmdShown = ((napcatCfg.startCommandByBackend || {})[napcatBackendId]) || napcatCfg.startCommand || '';
+      var startCmdPath = splitStartCommand(startCmdShown, napcatCfg.startArgs);
       var pwdRule = sec.passwordMin
         ? '新密码至少 ' + sec.passwordMin + ' 位，必须同时包含字母和数字，且不能与另一个角色的密码相同。'
         : '新密码必须同时包含字母和数字，且不能与另一个角色的密码相同。';
@@ -2218,7 +2348,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'qqg-card' },
           h('h4', null, '协议端连接（OneBot v11）', h('span', { className: 'qqg-sub' }, '收发消息、群成员花名册、群公告都走这里')),
           h('p', { className: 'qqg-hint' }, '插件以普通 QQ 账号身份工作：消息收发、@、禁言、踢人、全员禁言、真·群公告、入群审批全部通过协议端（NapCat / LLOneBot 的 OneBot v11 WebSocket）完成，不需要 QQ 客户端。'),
-          h('p', { className: 'qqg-hint', id: 's-napcat-note' }, napcatBackendInfo(napcatCfg.backend || 'llonebot').note),
+          h('p', { className: 'qqg-hint', id: 's-napcat-note' }, napcatCfg.manualMode
+            ? '完全手动模式，协议端类型仅用于展示，不影响连接参数'
+            : napcatBackendInfo(napcatCfg.backend || 'llonebot').note),
           h('p', { className: 'qqg-hint' }, '本区块修改即时生效：改完不用再点下方「保存设置」。'),
           h('div', { className: 'qqg-row' },
             h(Check, { checked: !!napcatCfg.enabled, label: '启用成员目录', onChange: function (v) { setNapcat('napcat.enabled', v); } }),
@@ -2236,12 +2368,22 @@ window.__ModuleLoader__.load({
                 onChange: function (v) {
                   var preset = napcatBackendInfo(v);
                   var next = setIn(draft, 'napcat.backend', v);
-                  next = setIn(next, 'napcat.wsUrl', preset.ws);
-                  next = setIn(next, 'napcat.wsUrlByBackend.' + v, preset.ws);
-                  // WebUI 地址不做预设：清空后由插件实时读取协议端 webui.json
-                  next = setIn(next, 'napcat.webuiUrl', '');
-                  next = setIn(next, 'napcat.startCommand', '');
-                  next = setIn(next, 'napcat.startCommandByBackend.' + v, '');
+                  // 完全手动模式下类型仅用于展示，不动连接参数
+                  if (!napcatCfg.manualMode) {
+                    next = setIn(next, 'napcat.wsUrl', preset.ws);
+                    next = setIn(next, 'napcat.wsUrlByBackend.' + v, preset.ws);
+                    var presetWs = parseAddress(preset.ws, 3001);
+                    next = setIn(next, 'napcat.wsHost', presetWs.host);
+                    next = setIn(next, 'napcat.wsPort', Number(presetWs.port) || 0);
+                    next = setIn(next, 'napcat.wsPath', presetWs.path || '');
+                    // WebUI 地址不做预设：清空后由插件实时读取协议端 webui.json
+                    next = setIn(next, 'napcat.webuiUrl', '');
+                    var presetWebui = parseAddress(preset.webui, 3080);
+                    next = setIn(next, 'napcat.webuiHost', presetWebui.host || '127.0.0.1');
+                    next = setIn(next, 'napcat.webuiPort', Number(presetWebui.port) || 3080);
+                    next = setIn(next, 'napcat.startCommand', '');
+                    next = setIn(next, 'napcat.startCommandByBackend.' + v, '');
+                  }
                   setDraft(next);
                   saveNapcatSoon(next);
                 },
@@ -2249,19 +2391,17 @@ window.__ModuleLoader__.load({
                   return { value: id, label: NAPCAT_BACKENDS[id].label };
                 }),
               })),
-            h(Field, { label: 'WebSocket 地址' },
+            h(Field, { label: 'WebSocket 地址（由下面「完全手动连接」的主机/端口/路径自动拼成）' },
               h(TextInput, {
-                value: (function () {
-                  var b = napcatCfg.backend || 'llonebot';
-                  var mapped = (napcatCfg.wsUrlByBackend || {})[b];
-                  if (mapped) return mapped;
-                  if (b === 'custom') return napcatCfg.wsUrl || '';
-                  return napcatBackendInfo(b).ws;
-                })(),
+                value: wsUrlShown,
                 placeholder: 'ws://127.0.0.1:3001',
                 onChange: function (v) {
                   var next = setIn(draft, 'napcat.wsUrl', v);
                   next = setIn(next, 'napcat.wsUrlByBackend.' + (napcatCfg.backend || 'llonebot'), v);
+                  var parts = parseAddress(v, 3001);
+                  if (parts.host) next = setIn(next, 'napcat.wsHost', parts.host);
+                  if (parts.port) next = setIn(next, 'napcat.wsPort', Number(parts.port) || 0);
+                  next = setIn(next, 'napcat.wsPath', parts.path || '');
                   setDraft(next);
                   saveNapcatSoon(next);
                 },
@@ -2300,21 +2440,43 @@ window.__ModuleLoader__.load({
                 min: 0, max: 20,
                 onChange: function (v) { setNapcat('napcat.maxAutoStarts', Math.max(0, Math.round(Number(v) || 0))); },
               }))),
-          h(Field, { label: '启动命令（协议端可执行文件的绝对路径；留空 = 插件不负责启动）', wide: true },
+          h(Field, { label: '启动命令（协议端可执行文件的绝对路径，例如 C:\\LLBot\\llbot.exe；留空 = 插件不负责启动）', wide: true },
             h(TextInput, {
-              value: (function () {
-                var b = napcatCfg.backend || 'llonebot';
-                return (napcatCfg.startCommandByBackend || {})[b] || napcatCfg.startCommand || '';
-              })(),
+              value: startCmdPath,
               placeholder: '留空 = 插件自动搜索协议端可执行文件（如 C:\\LLOneBot\\LLOneBot.exe）',
-              onChange: function (v) {
-                var b = napcatCfg.backend || 'llonebot';
-                var next = setIn(draft, 'napcat.startCommand', v);
-                next = setIn(next, 'napcat.startCommandByBackend.' + b, v);
-                setDraft(next);
-                saveNapcatSoon(next);
-              },
+              onChange: function (v) { setNapcat('napcat.startCommand', v); },
             })),
+          h('div', { className: 'qqg-row', style: { marginTop: 10 } },
+            h(Check, {
+              checked: !!napcatCfg.manualMode,
+              label: '完全手动模式',
+              onChange: function (v) { setNapcat('napcat.manualMode', v); },
+            })),
+          h('p', { className: 'qqg-hint', id: 's-napcat-manual-note' }, napcatCfg.manualMode
+            ? '已启用完全手动模式：地址、端口、路径、Token、启动命令一律以手填为准，插件不做自动探测与地址纠正。'
+            : '未启用：仍按所选协议端自动探测并纠正端口；需要「真正的手动」时勾选上方开关。'),
+          h('div', { className: 'qqg-row', style: { marginTop: 4 } },
+            h(Field, { label: 'WebSocket 主机' },
+              h(TextInput, { value: wsParts.host, placeholder: '127.0.0.1', onChange: function (v) { setNapcat('napcat.wsHost', v); } })),
+            h(Field, { label: 'WebSocket 端口' },
+              h(NumberInput, {
+                value: Number(wsParts.port) || 3001,
+                min: 1, max: 65535,
+                onChange: function (v) { setNapcat('napcat.wsPort', Math.max(1, Math.round(Number(v) || 0))); },
+              })),
+            h(Field, { label: 'WebSocket 路径（可留空，也可填 / 或 /ws）' },
+              h(TextInput, { value: wsParts.path, placeholder: '/', onChange: function (v) { setNapcat('napcat.wsPath', v); } })),
+            h(Field, { label: '启动参数（与启动命令拼成一条命令）' },
+              h(TextInput, { value: napcatCfg.startArgs || '', placeholder: '--port 3001', onChange: function (v) { setNapcat('napcat.startArgs', v); } })),
+            h(Field, { label: 'WebUI 主机' },
+              h(TextInput, { value: webuiParts.host, placeholder: '127.0.0.1', onChange: function (v) { setNapcat('napcat.webuiHost', v); } })),
+            h(Field, { label: 'WebUI 端口' },
+              h(NumberInput, {
+                value: Number(webuiParts.port) || 3080,
+                min: 1, max: 65535,
+                onChange: function (v) { setNapcat('napcat.webuiPort', Math.max(1, Math.round(Number(v) || 0))); },
+              }))),
+          h('p', { className: 'qqg-hint' }, '上面「主机 + 端口 + 路径」会自动拼成 WebSocket 地址、WebUI 主机端口会自动拼成 WebUI 地址一起保存；启动时使用「启动命令 + 启动参数」，手动启动与自动拉起都带上参数。'),
           h('div', { className: 'qqg-row' },
             h(Btn, { disabled: !!(napTest && napTest.busy), onClick: function () { void runBackendStart(); } }, '立即启动协议端'),
             h(Btn, { onClick: function () { void loadBackendDiag(); } }, '检查协议端状态'),
