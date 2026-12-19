@@ -6,15 +6,15 @@
 
 ### 变更：默认协议端改为 LLOneBot，Lagrange.OneBot 降级保留
 
-**原因**：Lagrange 官方 V1 分支 README 已写明**中央 SignServer 已终止**，主线转向 V2 / Milky，不再维护 OneBot 版本。继续使用 OneBot 版本必须自建签名服务或接入第三方 SignServer，否则启动数秒后即因 `MagicSigner` 不可用而退出。
+**原因**：Lagrange 官方 V1 OneBot 分支已停止维护，中央 SignServer 终止服务，主线迁移至 V2 / Milky。继续使用 OneBot 版本须由自建或第三方 SignServer 提供签名，否则进程启动数秒后因 `MagicSigner` 不可用退出。
 
 **调整**：
 
-- 默认协议端由 `lagrange` 改为 `llonebot`（QQNT 插件，正向 WS `ws://127.0.0.1:3001`，签名随 QQ 客户端自带）
+- 默认协议端由 `lagrange` 改为 `llonebot`（QQNT 插件，正向 WS `ws://127.0.0.1:3001`，签名随 QQ 客户端提供）
 - 默认 `napcat.wsUrl` 同步改为 `ws://127.0.0.1:3001`
-- 协议端下拉顺序：LLOneBot（默认）→ NapCat → go-cqhttp → 自定义 → **Lagrange.OneBot（末位）**
-- Lagrange 预设名称与说明改为：官方已停止对 OneBot 版本的维护（主线转向 V2 / Milky，中央 SignServer 已终止），仍可继续使用，但需要具备专业能力——自建签名服务或接入第三方 SignServer
-- 选择 Lagrange 时「配置告警」固定提示上述状态；秒退诊断文案改为「需自备签名服务，或改用 LLOneBot」
+- 协议端顺序：LLOneBot（默认）→ NapCat → go-cqhttp → 自定义 → **Lagrange.OneBot（末位）**
+- Lagrange 预设名称与说明改为：V1 OneBot 分支停止维护，登录依赖自建或第三方 SignServer，部署与运维成本较高
+- 选择 Lagrange 时「配置告警」固定提示上述状态；秒退诊断文案指向「配置 SignServerUrl 或切换至 LLOneBot」
 - 两套面板（dsh 设置页 / 独立控制台）的说明文案、地址占位符、启动命令占位符同步：默认 `3001` / `C:\LLOneBot\LLOneBot.exe`
 - README 协议端选型表、前置条件、AI 安装提示词（第 4 步优先检测 LLOneBot，并明确不推荐 Lagrange）、手动完成事项同步更新
 
