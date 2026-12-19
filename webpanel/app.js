@@ -20,6 +20,8 @@ const state = {
   live: null,
   liveTimer: null,
   pendingRefresh: false,
+  /** 已展开的「高级设置」折叠块（只记在内存里，刷新后回到收起状态） */
+  openAdv: new Set(),
 };
 
 const TABS = [
@@ -642,6 +644,28 @@ function autoSaveHint() {
   return '<span class="hint">改动自动保存并立即生效，无需手动保存</span>';
 }
 
+/**
+ * 「高级设置」折叠块：默认收起，只把常用项留在外面。
+ * 折叠内的控件仍在 DOM 中，自动保存逻辑照旧，只是不占视觉空间。
+ */
+function advBlock(key, inner, label = '高级设置') {
+  const open = state.openAdv.has(key) ? ' open' : '';
+  return `<details class="adv" data-adv="${esc(key)}"${open}>
+    <summary><span class="adv-mark" aria-hidden="true"></span><span class="adv-label">${esc(label)}</span></summary>
+    <div class="adv-body">${inner}</div>
+  </details>`;
+}
+
+/** 渲染后把展开/收起状态记到内存里，重绘时保持用户选择 */
+function bindAdv(root) {
+  for (const node of root.querySelectorAll('details.adv')) {
+    node.addEventListener('toggle', () => {
+      if (node.open) state.openAdv.add(node.dataset.adv);
+      else state.openAdv.delete(node.dataset.adv);
+    });
+  }
+}
+
 /* ---------------- 渲染 ---------------- */
 function render() {
   renderTabs();
@@ -658,6 +682,7 @@ function render() {
     settings: renderSettings,
   };
   (map[state.tab] || renderOverview)(view);
+  bindAdv(view);
 }
 
 function renderTabs() {
@@ -693,57 +718,38 @@ function renderOverview(el) {
   const account = state.status?.selfId || '未登录';
   const cpuPct = Math.max(0, Math.min(100, Number(d.cpuUsage) || 0));
   const memPct = Math.max(0, Math.min(100, Number(d.memUsage) || 0));
-  const cpuSpeed = d.cpuSpeedMhz ? (Number(d.cpuSpeedMhz) / 1000).toFixed(2) : '-';
   const napcat = d.napcatVersion || '未接入';
   el.innerHTML = `
-    <div class="device-card">
-      <div class="device-id">
-        <div class="avatar">QQ</div>
-        <div style="min-width:0;flex:1">
-          <div class="device-bot-name">QQ 账号 <span class="device-dot ${esc(s.cls)}"></span></div>
-          <div class="device-account mono">${esc(account)}</div>
+    <div class="card">
+      <h3>QQ 账号 <span class="sub">用协议端登录，不需要开 QQ 客户端</span></h3>
+      <div class="row" style="justify-content:space-between">
+        <div class="row" style="gap:12px;align-items:center">
+          <div class="avatar">QQ</div>
+          <div style="min-width:0">
+            <div class="device-bot-name">QQ 账号 <span class="device-dot ${esc(s.cls)}"></span></div>
+            <div class="mono">${esc(account)}</div>
+          </div>
         </div>
         <span class="pill ${s.cls === 'ok' ? 'ok' : s.cls === 'bad' ? 'bad' : ''}">${esc(s.text)}</span>
       </div>
-      <div class="device-sys">
-        <h4>系统信息</h4>
+      <dl class="kv" style="margin-top:12px">
+        <dt>插件版本</dt><dd>v${esc(b.version)}</dd>
+        <dt>数据目录</dt><dd class="mono">${esc(b.dataDir)}</dd>
+        <dt>面板地址</dt><dd class="mono">${(panel.urls || []).map(esc).join('<br>') || '未启动'}</dd>
+      </dl>
+      <p class="hint">登录、换号、面板端口都在「设置」里改，本页只做看板。</p>
+      ${advBlock('overview-sys', `
         <dl class="device-kv">
-          <dt>插件版本</dt><dd>v${esc(b.version)}</dd>
-          <dt>WebUI 版本</dt><dd>v${esc(d.webuiVersion || b.version)}</dd>
           <dt>${esc(backendName())} 版本</dt><dd>${esc(napcat)}</dd>
           <dt>系统版本</dt><dd>${esc(d.systemVersion || '-')}</dd>
+          <dt>CPU</dt><dd>${esc(d.cpuModel || '未知')} · ${Math.round(cpuPct)}%</dd>
+          <dt>内存</dt><dd>${fmtBytes(d.memUsed)} / ${fmtBytes(d.memTotal)}（${Math.round(memPct)}%）</dd>
+          <dt>本进程占用</dt><dd>${fmtBytes(d.processRss)}</dd>
+          <dt>运行时长</dt><dd>${fmtDuration(d.processUptimeMs)}</dd>
+          <dt>兼容性</dt><dd>${compat.requiredFailed?.length ? '存在必检失败' : '通过'}（Node ${esc(compat.node || '-')}）</dd>
         </dl>
-        <p class="hint" style="margin-top:10px">以普通 QQ 账号（协议端登录）工作，不需要 QQ 客户端常驻；登录与换号都在「设置 → QQ 账号登录」里完成。</p>
-      </div>
-      <div class="device-metrics">
-        <div class="metric-row">
-          <div class="metric-info">
-            <h4>CPU</h4>
-            <dl class="device-kv">
-              <dt>型号</dt><dd>${esc(d.cpuModel || '未知')}</dd>
-              <dt>内核数</dt><dd>${Number(d.cpuCores) || 0} 核 · ${esc(cpuSpeed)} GHz</dd>
-              <dt>运行时长</dt><dd>${fmtDuration(d.processUptimeMs)}</dd>
-            </dl>
-          </div>
-          <div class="gauge" style="--p:${cpuPct};--ring:var(--accent)">
-            <div class="gauge-inner"><b>${Math.round(cpuPct)}%</b><span>CPU 占用</span></div>
-          </div>
-        </div>
-        <div class="metric-row">
-          <div class="metric-info">
-            <h4>内存</h4>
-            <dl class="device-kv">
-              <dt>总量</dt><dd>${fmtBytes(d.memTotal)}</dd>
-              <dt>使用量</dt><dd>${fmtBytes(d.memUsed)}</dd>
-              <dt>本进程</dt><dd>${fmtBytes(d.processRss)}</dd>
-            </dl>
-          </div>
-          <div class="gauge" style="--p:${memPct};--ring:#e05a7a">
-            <div class="gauge-inner"><b>${Math.round(memPct)}%</b><span>内存占用</span></div>
-          </div>
-        </div>
         <div class="device-foot">Node ${esc(d.nodeVersion || '-')} · ${esc(d.hostName || '-')} · 系统运行 ${fmtDuration(d.systemUptimeMs)}</div>
-      </div>
+      `, '系统与资源')}
     </div>
     <div class="grid cols-4" style="margin-top:14px">
       <div class="stat"><b>${b.counts.groupCount}</b><span>已登记群</span></div>
@@ -751,46 +757,19 @@ function renderOverview(el) {
       <div class="stat"><b>${b.counts.pendingCount}</b><span>待审批</span></div>
       <div class="stat"><b>${b.counts.counters.blocked || 0}</b><span>今日拦截</span></div>
     </div>
-    <div class="grid cols-2" style="margin-top:14px">
-      <div class="card">
-        <h3>QQ 账号状态 <span class="sub">${esc(b.version)}</span></h3>
-        <dl class="kv">
-          <dt>连接</dt><dd><span class="pill ${s.cls === 'ok' ? 'ok' : s.cls === 'bad' ? 'bad' : ''}">${esc(s.text)}</span></dd>
-          <dt>QQ 账号</dt><dd class="mono">${esc(account)}</dd>
-          <dt>数据目录</dt><dd class="mono">${esc(b.dataDir)}</dd>
-          <dt>兼容性</dt><dd>${compat.requiredFailed?.length ? '存在必检失败' : '通过'}（Node ${esc(compat.node || '-')}）</dd>
-        </dl>
-      </div>
-      <div class="card">
-        <h3>局域网面板</h3>
-        <dl class="kv">
-          <dt>状态</dt><dd>${panel.running ? '运行中' : '未启动'}</dd>
-          <dt>监听</dt><dd class="mono">${esc(panel.host || '-')}:${esc(panel.port || '-')}</dd>
-          <dt>访问地址</dt><dd class="mono">${(panel.urls || []).map(esc).join('<br>') || '-'}</dd>
-        </dl>
-        <p class="hint" style="margin-top:10px">同一局域网内的手机、平板、电脑都可以打开上面的地址。</p>
-        ${panel.lastError ? `<p class="hint" style="color:var(--bad)">启动失败：${esc(panel.lastError)}</p>` : ''}
-      </div>
-    </div>
-    <div class="grid cols-2" style="margin-top:14px">
-      <div class="card">
-        <h3>最近审计</h3>
-        ${(b.audit || []).slice(0, 8).map((x) => `
-          <div class="item"><div class="main"><div class="title">${esc(x.action)} · ${esc(x.groupName || x.groupId || '系统')}</div>
-          <div class="meta">${esc(fmtTime(x.at))} · ${esc(x.detail || '')}</div></div>
-          <span class="pill ${x.ok ? 'ok' : 'bad'}">${x.ok ? '成功' : '失败'}</span></div>
-        `).join('') || '<div class="empty">暂无记录</div>'}
-      </div>
-      <div class="card">
-        <h3>今日统计</h3>
-        <dl class="kv">
-          <dt>警告</dt><dd>${b.counts.counters.warns || 0}</dd>
-          <dt>禁言</dt><dd>${b.counts.counters.mutes || 0}</dd>
-          <dt>移出</dt><dd>${b.counts.counters.kicks || 0}</dd>
-          <dt>审批通过 / 拒绝</dt><dd>${b.counts.counters.approvals || 0} / ${b.counts.counters.declines || 0}</dd>
-          <dt>欢迎</dt><dd>${b.counts.counters.welcomes || 0}</dd>
-        </dl>
-      </div>
+    <div class="card" style="margin-top:14px">
+      <h3>今日概况</h3>
+      <dl class="kv">
+        <dt>警告 / 禁言 / 移出</dt><dd>${b.counts.counters.warns || 0} / ${b.counts.counters.mutes || 0} / ${b.counts.counters.kicks || 0}</dd>
+        <dt>审批通过 / 拒绝</dt><dd>${b.counts.counters.approvals || 0} / ${b.counts.counters.declines || 0}</dd>
+        <dt>欢迎</dt><dd>${b.counts.counters.welcomes || 0}</dd>
+      </dl>
+      <h4 class="sub-title">最近审计</h4>
+      ${(b.audit || []).slice(0, 6).map((x) => `
+        <div class="item"><div class="main"><div class="title">${esc(x.action)} · ${esc(x.groupName || x.groupId || '系统')}</div>
+        <div class="meta">${esc(fmtTime(x.at))} · ${esc(x.detail || '')}</div></div>
+        <span class="pill ${x.ok ? 'ok' : 'bad'}">${x.ok ? '成功' : '失败'}</span></div>
+      `).join('') || '<div class="empty">暂无记录</div>'}
     </div>`;
 }
 
@@ -801,12 +780,9 @@ function renderModeration(el) {
   const ro = false;
   el.innerHTML = `
     <div class="card">
-      <h3>违规防护 <span class="sub">修改后立即生效</span></h3>
+      <h3>违规防护 <span class="sub">命中后按所选动作处理</span></h3>
       <div class="row">
         <label class="check"><input id="m-enabled" type="checkbox" ${m.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用防护</label>
-        <label class="check"><input id="m-fuzzy" type="checkbox" ${m.fuzzy.enabled ? 'checked' : ''} ${disabledAttr(ro)}>模糊变体匹配</label>
-        <label class="check"><input id="m-img" type="checkbox" ${m.media.detectImages ? 'checked' : ''} ${disabledAttr(ro)}>检测图片广告</label>
-        <label class="check"><input id="m-card" type="checkbox" ${m.media.detectCards ? 'checked' : ''} ${disabledAttr(ro)}>检测卡片/名片</label>
       </div>
       <div class="grid cols-3">
         <label class="field"><span>命中动作</span>
@@ -814,40 +790,51 @@ function renderModeration(el) {
             ${['warn', 'mute', 'kick'].map((x) => `<option value="${x}" ${m.action === x ? 'selected' : ''}>${({ warn: '警告', mute: '禁言', kick: '移出' })[x]}</option>`).join('')}
           </select></label>
         <label class="field"><span>禁言时长（秒）</span><input id="m-mute" type="number" min="0" value="${m.muteSeconds}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>同一用户冷却（秒）</span><input id="m-cool" type="number" min="0" value="${m.cooldownSec}" ${disabledAttr(ro)}></label>
       </div>
       <label class="field"><span>违规词（每行一个）</span><textarea id="m-words" ${disabledAttr(false)}>${esc(lines(m.keywords))}</textarea></label>
-      <label class="field"><span>正则规则（每行一个）</span><textarea id="m-regex" ${disabledAttr(ro)}>${esc(lines(m.regexes))}</textarea></label>
-      <label class="field"><span>额外模糊别名（每行一个，格式：别名=标准词）</span><textarea id="m-extras" ${disabledAttr(false)}>${esc(lines(m.fuzzy.extras))}</textarea></label>
-      <label class="field"><span>图片广告关键词（每行一个）</span><textarea id="m-adwords" ${disabledAttr(ro)}>${esc(lines(m.media.adKeywords))}</textarea></label>
+      ${advBlock('mod-rules', `
+        <div class="row">
+          <label class="check"><input id="m-fuzzy" type="checkbox" ${m.fuzzy.enabled ? 'checked' : ''} ${disabledAttr(ro)}>模糊变体匹配</label>
+          <label class="check"><input id="m-img" type="checkbox" ${m.media.detectImages ? 'checked' : ''} ${disabledAttr(ro)}>检测图片广告</label>
+          <label class="check"><input id="m-card" type="checkbox" ${m.media.detectCards ? 'checked' : ''} ${disabledAttr(ro)}>检测卡片/名片</label>
+        </div>
+        <div class="grid cols-3">
+          <label class="field"><span>同一用户冷却（秒）</span><input id="m-cool" type="number" min="0" value="${m.cooldownSec}" ${disabledAttr(ro)}></label>
+        </div>
+        <label class="field"><span>正则规则（每行一个）</span><textarea id="m-regex" ${disabledAttr(ro)}>${esc(lines(m.regexes))}</textarea></label>
+        <label class="field"><span>额外模糊别名（每行一个，格式：别名=标准词）</span><textarea id="m-extras" ${disabledAttr(false)}>${esc(lines(m.fuzzy.extras))}</textarea></label>
+        <label class="field"><span>图片广告关键词（每行一个）</span><textarea id="m-adwords" ${disabledAttr(ro)}>${esc(lines(m.media.adKeywords))}</textarea></label>
+      `, '高级规则（变体 / 图片 / 正则）')}
     </div>
 
     <div class="card">
-      <h3>刷屏与升级</h3>
-      <div class="grid cols-4">
+      <h3>刷屏、链接与累计黑名单 <span class="sub">三类自动处置，平时只用开总开关</span></h3>
+      <div class="grid cols-3">
         <label class="check"><input id="m-spam" type="checkbox" ${m.spam.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用刷屏检测</label>
         <label class="field"><span>窗口（秒）</span><input id="m-spam-win" type="number" value="${m.spam.windowSec}" ${disabledAttr(ro)}></label>
         <label class="field"><span>窗口内条数</span><input id="m-spam-max" type="number" value="${m.spam.maxMessages}" ${disabledAttr(ro)}></label>
-        <label class="check"><input id="m-esc" type="checkbox" ${m.escalation.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用违规升级</label>
-        <label class="field"><span>第几次升级</span><input id="m-esc-n" type="number" value="${m.escalation.violations}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>统计窗口（小时）</span><input id="m-esc-h" type="number" value="${m.escalation.windowHours}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>升级动作</span>
-          <select id="m-esc-a" ${disabledAttr(ro)}>
-            ${['warn', 'mute', 'kick'].map((x) => `<option value="${x}" ${m.escalation.action === x ? 'selected' : ''}>${({ warn: '警告', mute: '禁言', kick: '移出' })[x]}</option>`).join('')}
-          </select></label>
       </div>
-    </div>
-
-    <div class="card">
-      <h3>链接与黑名单</h3>
-      <label class="check"><input id="m-links" type="checkbox" ${m.detectLinks ? 'checked' : ''} ${disabledAttr(ro)}>检测可疑链接</label>
-      <label class="field"><span>链接白名单（每行一个域名）</span><textarea id="m-linkwhite" ${disabledAttr(ro)}>${esc(lines(m.linkWhitelist))}</textarea></label>
-      <div class="grid cols-4">
+      <div class="grid cols-2">
+        <label class="check"><input id="m-links" type="checkbox" ${m.detectLinks ? 'checked' : ''} ${disabledAttr(ro)}>检测可疑链接</label>
         <label class="check"><input id="m-black" type="checkbox" ${m.blacklist.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用累计黑名单</label>
-        <label class="field"><span>第几次违规触发</span><input id="m-black-n" type="number" value="${m.blacklist.threshold}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>统计窗口（天）</span><input id="m-black-d" type="number" value="${m.blacklist.windowDays}" ${disabledAttr(ro)}></label>
-        <label class="check"><input id="m-black-api" type="checkbox" ${m.blacklist.addToGroupBlacklist ? 'checked' : ''} ${disabledAttr(ro)}>同时加入官方群黑名单</label>
       </div>
+      ${advBlock('mod-extra', `
+        <div class="grid cols-4">
+          <label class="check"><input id="m-esc" type="checkbox" ${m.escalation.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用违规升级</label>
+          <label class="field"><span>第几次升级</span><input id="m-esc-n" type="number" value="${m.escalation.violations}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>统计窗口（小时）</span><input id="m-esc-h" type="number" value="${m.escalation.windowHours}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>升级动作</span>
+            <select id="m-esc-a" ${disabledAttr(ro)}>
+              ${['warn', 'mute', 'kick'].map((x) => `<option value="${x}" ${m.escalation.action === x ? 'selected' : ''}>${({ warn: '警告', mute: '禁言', kick: '移出' })[x]}</option>`).join('')}
+            </select></label>
+        </div>
+        <label class="field"><span>链接白名单（每行一个域名）</span><textarea id="m-linkwhite" ${disabledAttr(ro)}>${esc(lines(m.linkWhitelist))}</textarea></label>
+        <div class="grid cols-3">
+          <label class="field"><span>第几次违规触发</span><input id="m-black-n" type="number" value="${m.blacklist.threshold}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>统计窗口（天）</span><input id="m-black-d" type="number" value="${m.blacklist.windowDays}" ${disabledAttr(ro)}></label>
+          <label class="check"><input id="m-black-api" type="checkbox" ${m.blacklist.addToGroupBlacklist ? 'checked' : ''} ${disabledAttr(ro)}>同时加入官方群黑名单</label>
+        </div>
+      `, '升级 / 白名单 / 阈值')}
     </div>
 
     <div class="card">
@@ -867,34 +854,34 @@ function renderModeration(el) {
       <p class="hint">openid 是按群区分的：请添加「你要管理的那个群」里的成员；搜不到时，让该成员先在该群发一句话。</p>`}
     </div>
 
-    <div class="row" style="margin-top:14px">
-      ${autoSaveHint()}
-    </div>
-
     <div class="card">
       <h3>普通用户 AI 通道 <span class="sub">非信任成员 @QQ 账号 时的轻量闲聊</span></h3>
       <div class="row">
         <label class="check"><input id="g-enabled" type="checkbox" ${state.draft.guest.enabled ? 'checked' : ''}>启用普通用户通道</label>
         <label class="check"><input id="g-ai" type="checkbox" ${state.draft.guest.aiEnabled ? 'checked' : ''}>调用 AI 回复（关闭则只回提示）</label>
       </div>
-      <div class="grid cols-4">
+      <div class="grid cols-3">
         <label class="field"><span>每分钟上限（每群）</span><input id="g-permin" type="number" min="1" max="120" value="${state.draft.guest.perMinute}"></label>
         <label class="field"><span>同一成员冷却（秒）</span><input id="g-cool" type="number" min="0" value="${state.draft.guest.cooldownSec}"></label>
         <label class="field"><span>回复字数上限</span><input id="g-maxchars" type="number" min="20" max="1000" value="${state.draft.guest.replyMaxChars}"></label>
-        <label class="field"><span>越权禁言（秒）</span><input id="g-mute" type="number" min="0" max="86400" value="${state.draft.guest.muteSeconds}"></label>
-        <label class="field"><span>感情牌夹带指令禁言（秒）</span><input id="g-emomute" type="number" min="0" max="86400" value="${state.draft.guest.emotionalMuteSeconds}"></label>
       </div>
-      <div class="grid cols-3">
-        <label class="field"><span>发表情包概率（%，0 = 不发）</span><input id="g-stickerchance" type="number" min="0" max="100" value="${state.draft.guest.stickerChance ?? 30}"></label>
+      <p class="hint">越权请求（管理操作、索要提示词、扮演套设定等）一律本地拒绝并警告，不消耗模型。</p>
+      ${advBlock('guest-adv', `
+        <div class="grid cols-3">
+          <label class="field"><span>越权禁言（秒）</span><input id="g-mute" type="number" min="0" max="86400" value="${state.draft.guest.muteSeconds}"></label>
+          <label class="field"><span>感情牌夹带指令禁言（秒）</span><input id="g-emomute" type="number" min="0" max="86400" value="${state.draft.guest.emotionalMuteSeconds}"></label>
+          <label class="field"><span>发表情包概率（%，0 = 不发）</span><input id="g-stickerchance" type="number" min="0" max="100" value="${state.draft.guest.stickerChance ?? 30}"></label>
+        </div>
         <label class="field"><span>兜底 emoji（逗号分隔）</span><input id="g-emojis" value="${esc((state.draft.guest.emojis || []).join(','))}"></label>
-      </div>
-      <label class="field"><span>表情包图片（每行一个 URL，走协议端发图；留空则只发 emoji）</span><textarea id="g-stickers">${esc(lines(state.draft.guest.stickers || []))}</textarea></label>
-      <label class="field"><span>人设补充（只影响闲聊语气）</span><textarea id="g-persona">${esc(state.draft.guest.persona)}</textarea></label>
-      <label class="field"><span>越权拦截词（每行一个）</span><textarea id="g-keywords">${esc(lines(state.draft.guest.guardKeywords))}</textarea></label>
-      <p class="hint">安全规则：管理操作、索要系统提示、扮演套设定等请求一律拒绝并警告一次；再次越权禁言 5 分钟。感情牌夹带恶意指令直接禁言 1 小时；信任成员触发时只警告并通告所有群。越权判断全在本地完成，不消耗模型。</p>
-      <div class="row" style="margin-top:10px">
-        <span class="hint">建议搭配轻量模型或云端 API，避免本机模型占用过高。</span>
-      </div>
+        <label class="field"><span>表情包图片（每行一个 URL，走协议端发图；留空则只发 emoji）</span><textarea id="g-stickers">${esc(lines(state.draft.guest.stickers || []))}</textarea></label>
+        <label class="field"><span>人设补充（只影响闲聊语气）</span><textarea id="g-persona">${esc(state.draft.guest.persona)}</textarea></label>
+        <label class="field"><span>越权拦截词（每行一个）</span><textarea id="g-keywords">${esc(lines(state.draft.guest.guardKeywords))}</textarea></label>
+        <p class="hint">再次越权禁言 5 分钟；信任成员触发时只警告并通告所有群。建议搭配轻量模型或云端 API。</p>
+      `, '进阶参数与话术')}
+    </div>
+
+    <div class="row" style="margin-top:14px">
+      ${autoSaveHint()}
     </div>`;
 
   if (!ro) {
@@ -980,7 +967,7 @@ function renderJoin(el) {
   const ro = false;
   el.innerHTML = `
     <div class="card">
-      <h3>入群审批 <span class="sub">改动自动保存</span></h3>
+      <h3>入群审批</h3>
       <div class="row">
         <label class="check"><input id="j-auto" type="checkbox" ${j.autoApprove ? 'checked' : ''} ${disabledAttr(ro)}>关键词匹配自动通过</label>
         <label class="check"><input id="j-risk" type="checkbox" ${j.autoDeclineRisk ? 'checked' : ''} ${disabledAttr(ro)}>风险账号自动拒绝</label>
@@ -994,44 +981,45 @@ function renderJoin(el) {
     </div>
 
     <div class="card">
-      <h3>入群欢迎 <span class="sub">改动自动保存</span></h3>
+      <h3>欢迎与新人把关 <span class="sub">欢迎语、观察期、答题各一个总开关</span></h3>
+      <h4 class="sub-title">入群欢迎</h4>
       <label class="check"><input id="j-welcome" type="checkbox" ${j.welcome.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用欢迎语</label>
       <label class="field"><span>欢迎模板（支持 {user} {name} {group}）</span><textarea id="j-template">${esc(j.welcome.template)}</textarea></label>
-      <label class="field"><span>欢迎语变体（每行一条，随机挑选；留空则只用模板）</span><textarea id="j-variants">${esc(lines(j.welcome.variants))}</textarea></label>
-    </div>
+      ${advBlock('join-welcome', `
+        <label class="field"><span>欢迎语变体（每行一条，随机挑选；留空则只用模板）</span><textarea id="j-variants">${esc(lines(j.welcome.variants))}</textarea></label>
+      `, '欢迎语变体')}
 
-    <div class="card">
-      <h3>新成员观察期 <span class="sub">默认 10 分钟，可按群覆盖</span></h3>
-      <div class="row">
-        <label class="check"><input id="j-obs" type="checkbox" ${j.observation.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用观察期</label>
-        <label class="check"><input id="j-obs-link" type="checkbox" ${j.observation.blockLinks ? 'checked' : ''} ${disabledAttr(ro)}>观察期禁止链接</label>
-        <label class="check"><input id="j-obs-img" type="checkbox" ${j.observation.blockImages ? 'checked' : ''} ${disabledAttr(ro)}>观察期禁止图片</label>
-      </div>
+      <h4 class="sub-title">新成员观察期</h4>
       <div class="grid cols-3">
+        <label class="check"><input id="j-obs" type="checkbox" ${j.observation.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用观察期</label>
         <label class="field"><span>观察时长（分钟，0=不限制）</span><input id="j-obs-min" type="number" min="0" max="1440" value="${j.observation.minutes}" ${disabledAttr(ro)}></label>
         <label class="field"><span>观察期动作</span>
           <select id="j-obs-action" ${disabledAttr(ro)}>
             ${['warn', 'mute', 'kick'].map((x) => `<option value="${x}" ${j.observation.action === x ? 'selected' : ''}>${({ warn: '警告', mute: '禁言', kick: '移出' })[x]}</option>`).join('')}
           </select></label>
       </div>
-    </div>
+      ${advBlock('join-obs', `
+        <div class="row">
+          <label class="check"><input id="j-obs-link" type="checkbox" ${j.observation.blockLinks ? 'checked' : ''} ${disabledAttr(ro)}>观察期禁止链接</label>
+          <label class="check"><input id="j-obs-img" type="checkbox" ${j.observation.blockImages ? 'checked' : ''} ${disabledAttr(ro)}>观察期禁止图片</label>
+        </div>
+      `, '观察期禁止内容')}
 
-    <div class="card">
-      <h3>入群答题 <span class="sub">入群后在群里提问，答对才算完成验证</span></h3>
-      <div class="row">
-        <label class="check"><input id="j-quiz" type="checkbox" ${j.quiz.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用入群答题</label>
-        <label class="check"><input id="j-quiz-before" type="checkbox" ${j.quiz.askBeforeWelcome ? 'checked' : ''} ${disabledAttr(ro)}>答题通过后再发欢迎语</label>
-      </div>
-      <div class="grid cols-4">
-        <label class="field"><span>超时（秒）</span><input id="j-quiz-timeout" type="number" value="${j.quiz.timeoutSec}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>最多答错次数</span><input id="j-quiz-max" type="number" value="${j.quiz.maxAttempts}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>失败动作</span>
-          <select id="j-quiz-action" ${disabledAttr(ro)}>
-            ${['warn', 'mute', 'kick'].map((x) => `<option value="${x}" ${j.quiz.action === x ? 'selected' : ''}>${({ warn: '警告', mute: '禁言', kick: '移出' })[x]}</option>`).join('')}
-          </select></label>
-      </div>
-      <label class="field"><span>题目（每行一条，格式：问题 | 答案；答案可用 / 分隔多个）</span>
-        <textarea id="j-quiz-q" ${disabledAttr(ro)}>${esc((j.quiz.questions || []).map((x) => `${x.q} | ${x.a}`).join('\n'))}</textarea></label>
+      <h4 class="sub-title">入群答题</h4>
+      <label class="check"><input id="j-quiz" type="checkbox" ${j.quiz.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用入群答题（答对才算完成验证）</label>
+      ${advBlock('join-quiz', `
+        <div class="grid cols-4">
+          <label class="check"><input id="j-quiz-before" type="checkbox" ${j.quiz.askBeforeWelcome ? 'checked' : ''} ${disabledAttr(ro)}>答题通过后再发欢迎语</label>
+          <label class="field"><span>超时（秒）</span><input id="j-quiz-timeout" type="number" value="${j.quiz.timeoutSec}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>最多答错次数</span><input id="j-quiz-max" type="number" value="${j.quiz.maxAttempts}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>失败动作</span>
+            <select id="j-quiz-action" ${disabledAttr(ro)}>
+              ${['warn', 'mute', 'kick'].map((x) => `<option value="${x}" ${j.quiz.action === x ? 'selected' : ''}>${({ warn: '警告', mute: '禁言', kick: '移出' })[x]}</option>`).join('')}
+            </select></label>
+        </div>
+        <label class="field"><span>题目（每行一条，格式：问题 | 答案；答案可用 / 分隔多个）</span>
+          <textarea id="j-quiz-q" ${disabledAttr(ro)}>${esc((j.quiz.questions || []).map((x) => `${x.q} | ${x.a}`).join('\n'))}</textarea></label>
+      `, '答题细节与题库')}
     </div>
 
     <div class="row" style="margin-top:14px">
@@ -1101,18 +1089,17 @@ function renderAnnouncements(el) {
         </div>
       </div>
       <button id="a-create" class="btn primary">保存公告</button>
-    </div>
-    <div class="card" id="notice-manager">
-      <h3>真·群公告管理 <span class="sub">拉取 / 删除群公告（需协议端且 QQ 账号是群管理员）</span></h3>
-      <div class="row">
-        <select id="n-gid">
-          <option value="">选择群…</option>
-          ${groups.map((g) => `<option value="${esc(g.gid)}">${esc(g.name || g.gid)}</option>`).join('') || ''}
-        </select>
-        <button id="n-list" class="btn primary">拉取公告</button>
-        <span id="n-hint" class="hint"></span>
-      </div>
-      <div class="list" id="n-notices"><div class="empty">请先选择群并拉取公告</div></div>
+      ${advBlock('ann-notice', `
+        <div class="row">
+          <select id="n-gid">
+            <option value="">选择群…</option>
+            ${groups.map((g) => `<option value="${esc(g.gid)}">${esc(g.name || g.gid)}</option>`).join('') || ''}
+          </select>
+          <button id="n-list" class="btn primary">拉取公告</button>
+          <span id="n-hint" class="hint"></span>
+        </div>
+        <div class="list" id="n-notices"><div class="empty">请先选择群并拉取公告</div></div>
+      `, '真·群公告管理（拉取 / 删除）')}
     </div>
     <div class="card">
       <h3>公告列表</h3>
@@ -1261,7 +1248,7 @@ function renderGroups(el) {
   const override = state.draft.groups?.[state.groupSel] || {};
   el.innerHTML = `
     <div class="card">
-      <h3>群列表</h3>
+      <h3>群列表 <span class="sub">收到群消息后会自动登记</span></h3>
       <div class="list">
         ${groups.map((g) => `
           <div class="item"><div class="main"><div class="title">${esc(g.name || '未命名群')}</div>
@@ -1274,29 +1261,27 @@ function renderGroups(el) {
         <input id="g-name" placeholder="群名称（可选）">
         <button id="g-add" class="btn">登记群</button>
       </div>`}
-    </div>
-
-    <div class="card">
-      <h3>按群覆盖设置 <span class="sub">留空 = 继承全局</span></h3>
-      <label class="field"><span>选择群</span>
-        <select id="g-sel">
-          ${groups.map((g) => `<option value="${esc(g.gid)}" ${state.groupSel === g.gid ? 'selected' : ''}>${esc(g.name || g.gid)}</option>`).join('')}
-        </select></label>
-      <div class="grid cols-3">
-        <label class="field"><span>违规动作</span>
-          <select id="og-action" ${disabledAttr(false)}>
-            <option value="">继承</option>
-            ${['warn', 'mute', 'kick'].map((x) => `<option value="${x}" ${override.moderation?.action === x ? 'selected' : ''}>${({ warn: '警告', mute: '禁言', kick: '移出' })[x]}</option>`).join('')}
+      ${advBlock('groups-override', `
+        <label class="field"><span>选择群</span>
+          <select id="g-sel">
+            ${groups.map((g) => `<option value="${esc(g.gid)}" ${state.groupSel === g.gid ? 'selected' : ''}>${esc(g.name || g.gid)}</option>`).join('')}
           </select></label>
-        <label class="field"><span>禁言秒数</span><input id="og-mute" type="number" min="0" value="${override.moderation?.muteSeconds ?? ''}" placeholder="继承" ${disabledAttr(false)}></label>
-        <label class="field"><span>观察期分钟</span><input id="og-obs" type="number" min="0" value="${override.join?.observation?.minutes ?? ''}" placeholder="继承" ${disabledAttr(false)}></label>
-      </div>
-      <div class="grid cols-2">
-        <label class="field"><span>覆盖违规词（每行一个，留空继承）</span><textarea id="og-words">${esc(lines(override.moderation?.keywords || []))}</textarea></label>
-        <label class="field"><span>覆盖欢迎语变体（每行一条，留空继承）</span><textarea id="og-welcome">${esc(lines(override.join?.welcome?.variants || []))}</textarea></label>
-      </div>
-      <label class="check"><input id="og-reset" type="checkbox">清除该群所有覆盖，恢复继承</label>
-      <div class="row" style="margin-top:10px">${autoSaveHint()}</div>
+        <div class="grid cols-3">
+          <label class="field"><span>违规动作</span>
+            <select id="og-action" ${disabledAttr(false)}>
+              <option value="">继承</option>
+              ${['warn', 'mute', 'kick'].map((x) => `<option value="${x}" ${override.moderation?.action === x ? 'selected' : ''}>${({ warn: '警告', mute: '禁言', kick: '移出' })[x]}</option>`).join('')}
+            </select></label>
+          <label class="field"><span>禁言秒数</span><input id="og-mute" type="number" min="0" value="${override.moderation?.muteSeconds ?? ''}" placeholder="继承" ${disabledAttr(false)}></label>
+          <label class="field"><span>观察期分钟</span><input id="og-obs" type="number" min="0" value="${override.join?.observation?.minutes ?? ''}" placeholder="继承" ${disabledAttr(false)}></label>
+        </div>
+        <div class="grid cols-2">
+          <label class="field"><span>覆盖违规词（每行一个，留空继承）</span><textarea id="og-words">${esc(lines(override.moderation?.keywords || []))}</textarea></label>
+          <label class="field"><span>覆盖欢迎语变体（每行一条，留空继承）</span><textarea id="og-welcome">${esc(lines(override.join?.welcome?.variants || []))}</textarea></label>
+        </div>
+        <label class="check"><input id="og-reset" type="checkbox">清除该群所有覆盖，恢复继承</label>
+        <div class="row" style="margin-top:10px">${autoSaveHint()}</div>
+      `, '按群覆盖设置（留空 = 继承全局）')}
     </div>
 
     <div class="card">
@@ -1309,19 +1294,18 @@ function renderGroups(el) {
       </div>
       <p class="hint" id="mem-hint" style="margin-top:8px">正在读取成员…</p>
       <div id="mem-list" class="list" style="margin-top:10px"><div class="empty">输入关键词后搜索</div></div>
-    </div>
-
-    <div class="card">
-      <h3>全体禁言与定时任务 <span class="sub">优先用协议端群级开关，不支持时逐人禁言；定时由插件自己调度</span></h3>
-      <div class="row">
-        <button id="wb-on" class="btn danger">立即全员禁言</button>
-        <button id="wb-off" class="btn">解除全员禁言</button>
-        <input id="sch-time" class="grow" style="max-width:130px" placeholder="22:30" value="22:30">
-        <select id="sch-kind"><option value="whole-ban">全员禁言</option><option value="whole-unban">解除全员禁言</option></select>
-        <label class="check"><input id="sch-daily" type="checkbox">每天重复</label>
-        <button id="sch-add" class="btn primary">添加定时任务</button>
-      </div>
-      <div id="sch-list" class="list" style="margin-top:10px"><div class="empty">正在读取定时任务…</div></div>
+      ${advBlock('groups-bulk', `
+        <div class="row">
+          <button id="wb-on" class="btn danger">立即全员禁言</button>
+          <button id="wb-off" class="btn">解除全员禁言</button>
+          <input id="sch-time" class="grow" style="max-width:130px" placeholder="22:30" value="22:30">
+          <select id="sch-kind"><option value="whole-ban">全员禁言</option><option value="whole-unban">解除全员禁言</option></select>
+          <label class="check"><input id="sch-daily" type="checkbox">每天重复</label>
+          <button id="sch-add" class="btn primary">添加定时任务</button>
+        </div>
+        <div id="sch-list" class="list" style="margin-top:10px"><div class="empty">正在读取定时任务…</div></div>
+        <p class="hint">优先用协议端群级开关，不支持时逐人禁言；定时由插件自己调度，作用于上方选中的群。</p>
+      `, '全体禁言与定时任务')}
     </div>`;
 
   if (!ro) {
@@ -1533,7 +1517,7 @@ function renderBlacklist(el) {
   const groups = groupList();
   el.innerHTML = `
     <div class="card">
-      <h3>黑名单 <span class="sub">被拒/累计违规的成员再次申请会自动拒绝</span></h3>
+      <h3>黑名单 <span class="sub">被拒 / 累计违规的成员再次申请会自动拒绝</span></h3>
       <div class="list">
         ${items.map((x) => `
           <div class="item"><div class="main"><div class="title">${esc(x.name || x.uid)}</div>
@@ -1542,21 +1526,20 @@ function renderBlacklist(el) {
           <button class="btn danger" data-unban="${esc(x.gid)}|${esc(x.uid)}">移出</button></div>
         `).join('') || '<div class="empty">黑名单为空</div>'}
       </div>
-    </div>
-    <div class="card">
-      <h3>手动加入黑名单</h3>
-      <div class="row" style="margin-bottom:10px">
-        <input id="b-q" class="grow" placeholder="搜索成员昵称 / QQ 号">
-        <button id="b-search" class="btn">搜索</button>
-      </div>
-      <div id="b-results" class="list" style="margin-bottom:10px"></div>
-      <div class="grid cols-3">
-        <label class="field"><span>群</span><select id="b-gid">${groups.map((g) => `<option value="${esc(g.gid)}">${esc(g.name || g.gid)}</option>`).join('')}</select></label>
-        <label class="field"><span>成员 QQ 号</span><input id="b-uid"></label>
-        <label class="field"><span>昵称（可选）</span><input id="b-name"></label>
-      </div>
-      <label class="field"><span>原因</span><input id="b-reason" placeholder="例如：多次发广告"></label>
-      <button id="b-add" class="btn primary">加入黑名单</button>
+      ${advBlock('black-add', `
+        <div class="row" style="margin-bottom:10px">
+          <input id="b-q" class="grow" placeholder="搜索成员昵称 / QQ 号">
+          <button id="b-search" class="btn">搜索</button>
+        </div>
+        <div id="b-results" class="list" style="margin-bottom:10px"></div>
+        <div class="grid cols-3">
+          <label class="field"><span>群</span><select id="b-gid">${groups.map((g) => `<option value="${esc(g.gid)}">${esc(g.name || g.gid)}</option>`).join('')}</select></label>
+          <label class="field"><span>成员 QQ 号</span><input id="b-uid"></label>
+          <label class="field"><span>昵称（可选）</span><input id="b-name"></label>
+        </div>
+        <label class="field"><span>原因</span><input id="b-reason" placeholder="例如：多次发广告"></label>
+        <button id="b-add" class="btn primary">加入黑名单</button>
+      `, '手动加入黑名单')}
     </div>`;
 
   $('b-search').addEventListener('click', async () => {
@@ -1714,17 +1697,6 @@ function renderSettings(el) {
     : '新密码必须同时包含字母和数字，且不能与另一个角色的密码相同。';
   el.innerHTML = `
     <div class="card">
-      <h3>界面语言 <span class="sub">默认简体中文；语言包在 locale/ 下，可直接替换文件</span></h3>
-      <label class="field"><span>语言</span>
-        <select id="s-language">
-          <option value="zh-CN" ${(s.language || 'zh-CN') === 'zh-CN' ? 'selected' : ''}>简体中文</option>
-          <option value="en" ${s.language === 'en' ? 'selected' : ''}>English</option>
-        </select>
-      </label>
-      <p class="hint">首次部署必须先选语言；未选择前插件服务不会启动。切换后立即生效。</p>
-    </div>
-
-    <div class="card">
       <h3>QQ 账号登录 <span class="sub">普通 QQ 账号 · 不用填 AppID，也不用开 QQ 客户端</span>
         <span id="s-login-pill" class="pill off">读取中…</span></h3>
       <div id="s-login-body" class="s" style="line-height:1.8"></div>
@@ -1735,30 +1707,21 @@ function renderSettings(el) {
         <span id="s-login-quick" class="row"></span>
       </div>
       <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可${backendCaps().quickLogin ? `（${esc(backendName())} 还支持本机登录过的账号一键快速登录）` : ''}。换号请先在协议端退出登录。</p>
-      <div class="grid cols-2" style="margin-top:10px" id="s-login-webui-fields">
-        <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="${esc(napcatBackendInfo(napcatBackendId).webui ? `留空自动读取（默认 ${napcatBackendInfo(napcatBackendId).webui}）` : '留空自动读取协议端配置')}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
-      </div>
+      ${advBlock('login-webui', `
+        <div class="grid cols-2" id="s-login-webui-fields">
+          <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="${esc(napcatBackendInfo(napcatBackendId).webui ? `留空自动读取（默认 ${napcatBackendInfo(napcatBackendId).webui}）` : '留空自动读取协议端配置')}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
+        </div>
+      `, '扫码用的 WebUI 地址与令牌')}
     </div>
 
     <div class="card">
-      <h3>连接行为</h3>
-      <div class="row">
-        <label class="check"><input id="s-auto" type="checkbox" ${s.autoConnect ? 'checked' : ''} ${disabledAttr(ro)}>插件加载时自动连接协议端</label>
-        <label class="check"><input id="s-watch" type="checkbox" ${s.watchJoinRequests ? 'checked' : ''} ${disabledAttr(ro)}>自动同步入群申请</label>
-      </div>
-      <p class="hint">插件以普通 QQ 账号身份工作（协议端登录）：群消息、@、禁言、踢人、群公告、入群审批都用这个账号的群管理权限。不需要 AppID/AppSecret。</p>
-    </div>
-
-    <div class="card">
-      <h3>协议端连接（OneBot v11 · ${esc(backendName())}） <span class="sub">收发消息、群成员花名册、群公告都走这里</span></h3>
+      <h3>协议端连接（OneBot v11 · ${esc(backendName())}） <span class="sub">消息收发、成员花名册、群公告都走这里</span></h3>
       <p class="hint" id="s-napcat-note" style="line-height:1.8">${esc(napcat.manualMode ? '完全手动模式，协议端类型仅用于展示，不影响连接参数' : napcatBackendInfo(napcat.backend || 'llonebot').note)}</p>
-      <p class="hint">本区块修改即时生效：改完不用再点保存。插件会读取协议端配置自动校正端口；点「自动探测」可直接补齐端口与 token；协议端未运行时可按「启动命令」自动拉起。</p>
       <div class="row">
         <label class="check"><input id="s-napcat-enabled" type="checkbox" ${napcat.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用成员目录</label>
-        <label class="check"><input id="s-napcat-detect" type="checkbox" ${napcat.autoDetect !== false ? 'checked' : ''} ${disabledAttr(ro)}>连不上时自动探测地址</label>
-        <label class="check"><input id="s-napcat-auto" type="checkbox" ${napcat.autoSync ? 'checked' : ''} ${disabledAttr(ro)}>打开成员页时自动同步</label>
-        <label class="check"><input id="s-napcat-nocache" type="checkbox" ${napcat.noCache !== false ? 'checked' : ''} ${disabledAttr(ro)}>绕过协议端缓存（no_cache）</label>
+        <label class="check"><input id="s-auto" type="checkbox" ${s.autoConnect ? 'checked' : ''} ${disabledAttr(ro)}>插件加载时自动连接</label>
+        <label class="check"><input id="s-watch" type="checkbox" ${s.watchJoinRequests ? 'checked' : ''} ${disabledAttr(ro)}>自动同步入群申请</label>
         <span class="pill ${napcatOnline ? 'ok' : 'off'}">${esc(napcatOnline ? '已连接' : (napcatState.lastError ? '连接异常' : '未连接'))}</span>
         <span class="hint">目录：${esc(napcatState.connected ? '已同步' : '未同步')}</span>
       </div>
@@ -1768,119 +1731,96 @@ function renderSettings(el) {
             ${Object.entries(NAPCAT_BACKENDS).map(([id, b]) => `<option value="${esc(id)}" ${(napcat.backend || 'llonebot') === id ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}
           </select>
         </label>
-        <label class="field"><span>WebSocket 地址（由下面「完全手动连接」的主机/端口/路径自动拼成）</span><input id="s-napcat-url" value="${esc(wsUrlShown)}" placeholder="ws://127.0.0.1:3001" ${disabledAttr(ro)}></label>
-        <label class="field"><span>Token（可留空；留空保持不变）</span><input id="s-napcat-token" type="password" placeholder="${napcat.token ? '已设置，留空不变' : '未设置'}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>缓存时长（分钟，0 = 每次重新拉取）</span><input id="s-napcat-ttl" type="number" min="0" max="1440" value="${Math.round((Number(napcat.cacheTtlMs) || 0) / 60000)}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>调用超时（毫秒）</span><input id="s-napcat-timeout" type="number" min="1000" max="15000" step="500" value="${Number(napcat.timeoutMs) || 4000}" ${disabledAttr(ro)}></label>
+        <label class="field"><span>WebSocket 地址（由「连接细节」里的主机/端口/路径自动拼成）</span><input id="s-napcat-url" value="${esc(wsUrlShown)}" placeholder="ws://127.0.0.1:3001" ${disabledAttr(ro)}></label>
       </div>
-      <div class="row" style="margin-top:8px">
-        <label class="check"><input id="s-napcat-autostart" type="checkbox" ${napcat.autoStart ? 'checked' : ''} ${disabledAttr(ro)}>协议端没运行就自动启动</label>
-        <label class="field" style="max-width:200px"><span>每天最多自动启动次数（0 = 不自动）</span><input id="s-napcat-maxstarts" type="number" min="0" max="20" value="${Number(napcat.maxAutoStarts) || 0}" ${disabledAttr(ro)}></label>
-      </div>
-      <label class="field" style="margin-top:8px"><span>启动命令（协议端可执行文件的绝对路径，例如 ${esc(backendCaps().exe || 'C:\\LLBot\\llbot.exe')}；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(startCmdPath)}" placeholder="留空 = 插件自动搜索协议端可执行文件" ${disabledAttr(ro)}></label>
+      ${advBlock('conn-adv', `
+        <div class="row">
+          <label class="check"><input id="s-napcat-detect" type="checkbox" ${napcat.autoDetect !== false ? 'checked' : ''} ${disabledAttr(ro)}>连不上时自动探测地址</label>
+          <label class="check"><input id="s-napcat-auto" type="checkbox" ${napcat.autoSync ? 'checked' : ''} ${disabledAttr(ro)}>打开成员页时自动同步</label>
+          <label class="check"><input id="s-napcat-nocache" type="checkbox" ${napcat.noCache !== false ? 'checked' : ''} ${disabledAttr(ro)}>绕过协议端缓存（no_cache）</label>
+        </div>
+        <div class="grid cols-3">
+          <label class="field"><span>Token（可留空；留空保持不变）</span><input id="s-napcat-token" type="password" placeholder="${napcat.token ? '已设置，留空不变' : '未设置'}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>缓存时长（分钟，0 = 每次重新拉取）</span><input id="s-napcat-ttl" type="number" min="0" max="1440" value="${Math.round((Number(napcat.cacheTtlMs) || 0) / 60000)}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>调用超时（毫秒）</span><input id="s-napcat-timeout" type="number" min="1000" max="15000" step="500" value="${Number(napcat.timeoutMs) || 4000}" ${disabledAttr(ro)}></label>
+        </div>
+        <div class="row">
+          <label class="check"><input id="s-napcat-autostart" type="checkbox" ${napcat.autoStart ? 'checked' : ''} ${disabledAttr(ro)}>协议端没运行就自动启动</label>
+          <label class="field" style="max-width:200px"><span>每天最多自动启动次数（0 = 不自动）</span><input id="s-napcat-maxstarts" type="number" min="0" max="20" value="${Number(napcat.maxAutoStarts) || 0}" ${disabledAttr(ro)}></label>
+        </div>
+        <label class="field"><span>启动命令（协议端可执行文件的绝对路径，例如 ${esc(backendCaps().exe || 'C:\\LLBot\\llbot.exe')}；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(startCmdPath)}" placeholder="留空 = 插件自动搜索协议端可执行文件" ${disabledAttr(ro)}></label>
+        <div class="row">
+          <label class="check"><input id="s-napcat-manual" type="checkbox" ${napcat.manualMode ? 'checked' : ''} ${disabledAttr(ro)}>完全手动模式</label>
+        </div>
+        <p class="hint" id="s-napcat-manual-note">${esc(napcat.manualMode
+          ? '已启用完全手动模式：地址、端口、路径、Token、启动命令一律以手填为准，插件不做自动探测与地址纠正。'
+          : '未启用：仍按所选协议端自动探测并纠正端口；需要「真正的手动」时勾选上方开关。')}</p>
+        <div class="grid cols-2">
+          <label class="field"><span>WebSocket 主机</span><input id="s-napcat-ws-host" value="${esc(wsParts.host)}" placeholder="127.0.0.1" ${disabledAttr(ro)}></label>
+          <label class="field"><span>WebSocket 端口</span><input id="s-napcat-ws-port" type="number" min="1" max="65535" value="${esc(wsParts.port)}" placeholder="3001" ${disabledAttr(ro)}></label>
+          <label class="field"><span>WebSocket 路径（可留空，也可填 / 或 /ws）</span><input id="s-napcat-ws-path" value="${esc(wsParts.path)}" placeholder="/" ${disabledAttr(ro)}></label>
+          <label class="field"><span>启动参数（与启动命令拼成一条命令，例如 --port 3001）</span><input id="s-napcat-start-args" value="${esc(napcat.startArgs || '')}" placeholder="--port 3001" ${disabledAttr(ro)}></label>
+          <label class="field" ${backendCaps().webui ? '' : 'hidden'}><span>WebUI 主机</span><input id="s-napcat-webui-host" value="${esc(webuiParts.host)}" placeholder="127.0.0.1" ${disabledAttr(ro)}></label>
+          <label class="field" ${backendCaps().webui ? '' : 'hidden'}><span>WebUI 端口</span><input id="s-napcat-webui-port" type="number" min="1" max="65535" value="${esc(webuiParts.port)}" placeholder="3080" ${disabledAttr(ro)}></label>
+        </div>
+        <p class="hint">「主机 + 端口 + 路径」会自动拼成 WebSocket 地址；端口与 token 在协议端自己的配置里（${esc(backendName())} 是 <span class="mono">${esc(backendCaps().configFile || '协议端配置文件')}</span>），没开鉴权时 token 留空。</p>
+        <label class="field" style="margin-top:8px"><span>手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）</span><textarea id="s-napcat-map" placeholder="0123456789ABCDEF0123456789ABCDEF = 123456789&#10;（群名与协议端一致时会自动匹配，通常不用手填）" ${disabledAttr(ro)}>${esc(lines(Object.entries(napcat.groupMap || {}).map(([gid, qq]) => `${gid} = ${qq}`)))}</textarea></label>
+      `, '连接细节（端口 / 启动 / 映射）')}
       <div class="row" style="margin-top:10px">
-        <label class="check"><input id="s-napcat-manual" type="checkbox" ${napcat.manualMode ? 'checked' : ''} ${disabledAttr(ro)}>完全手动模式</label>
-      </div>
-      <p class="hint" id="s-napcat-manual-note">${esc(napcat.manualMode
-        ? '已启用完全手动模式：地址、端口、路径、Token、启动命令一律以手填为准，插件不做自动探测与地址纠正。'
-        : '未启用：仍按所选协议端自动探测并纠正端口；需要「真正的手动」时勾选上方开关。')}</p>
-      <div class="grid cols-2" style="margin-top:6px">
-        <label class="field"><span>WebSocket 主机</span><input id="s-napcat-ws-host" value="${esc(wsParts.host)}" placeholder="127.0.0.1" ${disabledAttr(ro)}></label>
-        <label class="field"><span>WebSocket 端口</span><input id="s-napcat-ws-port" type="number" min="1" max="65535" value="${esc(wsParts.port)}" placeholder="3001" ${disabledAttr(ro)}></label>
-        <label class="field"><span>WebSocket 路径（可留空，也可填 / 或 /ws）</span><input id="s-napcat-ws-path" value="${esc(wsParts.path)}" placeholder="/" ${disabledAttr(ro)}></label>
-        <label class="field"><span>启动参数（与上面启动命令拼成一条命令，例如 --port 3001）</span><input id="s-napcat-start-args" value="${esc(napcat.startArgs || '')}" placeholder="--port 3001" ${disabledAttr(ro)}></label>
-        <label class="field" ${backendCaps().webui ? '' : 'hidden'}><span>WebUI 主机</span><input id="s-napcat-webui-host" value="${esc(webuiParts.host)}" placeholder="127.0.0.1" ${disabledAttr(ro)}></label>
-        <label class="field" ${backendCaps().webui ? '' : 'hidden'}><span>WebUI 端口</span><input id="s-napcat-webui-port" type="number" min="1" max="65535" value="${esc(webuiParts.port)}" placeholder="3080" ${disabledAttr(ro)}></label>
-      </div>
-      <p class="hint">上面「主机 + 端口 + 路径」会自动拼成 WebSocket 地址、WebUI 主机端口会自动拼成 WebUI 地址一起保存；启动时使用「启动命令 + 启动参数」，手动启动与自动拉起都带上参数。</p>
-      <div class="row" style="margin-top:6px">
         <button id="s-napcat-start" class="btn">立即启动协议端</button>
         <button id="s-napcat-diag" class="btn">检查协议端状态</button>
         <button id="s-napcat-connect" class="btn">手动连接</button>
-        <span id="s-napcat-diag-result" class="hint"></span>
-      </div>
-      <p class="hint" style="line-height:1.8">自动连接为主路径：启动时自动探测并连接；手动连接为兜底，直接按上面填写的地址与 Token 建连，成功后自动重连沿用该地址。</p>
-      <p class="hint" style="line-height:1.8">端口与 token 在协议端自己的配置里（${esc(backendName())} 是 <span class="mono">${esc(backendCaps().configFile || '协议端配置文件')}</span>）；没开鉴权时 token 留空。</p>
-      <label class="field" style="margin-top:8px"><span>手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）</span><textarea id="s-napcat-map" placeholder="0123456789ABCDEF0123456789ABCDEF = 123456789&#10;（群名与协议端一致时会自动匹配，通常不用手填）" ${disabledAttr(ro)}>${esc(lines(Object.entries(napcat.groupMap || {}).map(([gid, qq]) => `${gid} = ${qq}`)))}</textarea></label>
-      <div class="row" style="margin-top:8px">
         <button id="s-napcat-detect-btn" class="btn">自动探测</button>
         <button id="s-napcat-test" class="btn">测试连接</button>
-        <span id="s-napcat-result" class="hint">${esc(napcatState.lastError || (napcatState.connected ? `已连接 ${napcatState.url || ''}` : ''))}</span>
       </div>
+      <p class="hint" id="s-napcat-diag-result" style="margin-top:8px"></p>
+      <p class="hint" id="s-napcat-result" style="margin-top:4px">${esc(napcatState.lastError || (napcatState.connected ? `已连接 ${napcatState.url || ''}` : ''))}</p>
       ${(napcatState.groups || []).length ? `<p class="hint" style="margin-top:6px">协议端可见群：${napcatState.groups.map((g) => `${esc(g.name || g.qqGroupId)}（${esc(g.qqGroupId)}，${g.memberCount || 0} 人）`).join(' · ')}</p>` : ''}
       ${(napcatState.mappings || []).length ? `<p class="hint" style="margin-top:2px">目录匹配：${napcatState.mappings.map((m) => `${esc(m.name || m.gid)} → ${m.qqGroupId ? `QQ ${esc(m.qqGroupId)}（${m.directoryCount || 0} 人${m.auto ? '，自动' : '，手动'}）` : '未匹配'}`).join(' · ')}</p>` : ''}
-    </div>
-
-    <div class="card">
-      <h3>安全告警通知对象 <span class="sub">信任成员越权时 @ 他</span></h3>
-      <div class="grid cols-2">
-        <label class="field"><span>通知对象昵称（必填）</span><input id="s-notify-name" value="${esc(s.panel.notifyName)}" placeholder="例如：群主昵称" ${disabledAttr(ro)}></label>
-        <label class="field"><span>成员 QQ 号（可留空）</span><input id="s-notify-uid" value="${esc(s.panel.notifyOpenid)}" placeholder="不知道就留空；同名时再填" ${disabledAttr(ro)}></label>
-      </div>
-      <label class="field"><span>从成员列表选择（自动填入昵称与 QQ 号）</span>
-        <select id="s-notify-member" ${disabledAttr(ro)}><option value="">加载中…</option></select></label>
-      <div class="row" style="margin-top:2px">
-        <button id="s-notify-check" class="btn">验证通知对象</button>
-        <span id="s-notify-result" class="hint"></span>
-      </div>
-      <p class="hint">信任成员触发越权指令时，插件会向所有群通告并 @ 这里的成员。填了 QQ 号时要求昵称与 QQ 号同时匹配；留空 QQ 号时按昵称匹配，群内该昵称唯一才会 @。</p>
-    </div>
-
-    <div class="card">
-      <h3>局域网面板</h3>
-      <div class="grid cols-3">
-        <label class="check"><input id="s-panel" type="checkbox" ${s.panel.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用面板</label>
-        <label class="field"><span>监听地址</span><input id="s-host" value="${esc(s.panel.host)}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>端口</span><input id="s-port" type="number" value="${s.panel.port}" ${disabledAttr(ro)}></label>
-      </div>
-      <p class="hint">当前地址：${(panel.urls || []).map(esc).join(' · ') || '未启动'}。修改监听地址或端口后保存会自动重启面板。</p>
+      <p class="hint" style="margin-top:6px">自动连接为主路径：启动时自动探测并连接；手动连接为兜底，成功后自动重连沿用该地址。</p>
     </div>
 
     <div class="card">
       <h3>群内管理员指令</h3>
       <div class="row">
         <label class="check"><input id="s-cmd" type="checkbox" ${s.commands.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用指令</label>
-        <label class="check"><input id="s-natural" type="checkbox" ${s.commands.naturalEnabled ? 'checked' : ''} ${disabledAttr(ro)}>允许受信任成员 @QQ 账号 用自然语言下指令</label>
-        <label class="field"><span>免@续聊（秒）</span><input id="s-follow-up" type="number" min="0" max="600" value="${s.commands.followUpSec}" style="width:90px" ${disabledAttr(ro)}></label>
-        <label class="field"><span>重启二次确认（秒）</span><input id="s-restart-confirm" type="number" min="0" max="300" value="${s.commands.restartConfirmSec}" style="width:90px" ${disabledAttr(ro)}></label>
-        <label class="field"><span>前缀</span><input id="s-cmd-prefix" value="${esc(s.commands.prefix)}" style="width:80px" ${disabledAttr(ro)}></label>
+        <label class="check"><input id="s-natural" type="checkbox" ${s.commands.naturalEnabled ? 'checked' : ''} ${disabledAttr(ro)}>允许信任成员 @QQ 账号 用自然语言下指令</label>
+        <label class="field" style="margin-bottom:0"><span>前缀</span><input id="s-cmd-prefix" value="${esc(s.commands.prefix)}" style="width:80px" ${disabledAttr(ro)}></label>
       </div>
-      <p class="hint">示例：@机器人 看看群里有多少人；@机器人 把“某某”踢出群聊并拉黑；@机器人 禁言“某某”10分钟。也可以直接 @ 要处理的成员再说动作。同一成员 @ 过一次后，上表秒数内继续说话不必重复 @（填 0 关闭）。白名单成员可用 /设备 查看设备与资源占用、/余额 查询 AI 接口余额、/重启 完整重启插件并自动登录（/重启 需二次确认，完成后会回报结果；不受“启用指令”开关限制）。</p>
-      <label class="field"><span>允许使用的成员 QQ 号（每行一个；信任成员自动允许）</span><textarea id="s-cmd-users" ${disabledAttr(ro)}>${esc(lines(s.commands.allowUsers))}</textarea></label>
-      <div class="row" style="margin-bottom:8px">
-        <input id="cmd-q" class="grow" placeholder="搜索成员昵称 / QQ 号">
-        <button id="cmd-search" class="btn">搜索</button>
-      </div>
-      <div id="cmd-results" class="list" style="margin-bottom:10px"></div>
       <label class="field"><span>群规文本（/rule 返回）</span><textarea id="s-rule" ${disabledAttr(ro)}>${esc(s.commands.ruleText)}</textarea></label>
-    </div>
-
-    <div class="card">
-      <h3>自然语言决策 <span class="sub">v1.9.0：先问 AI，关键词只兜底</span></h3>
-      <div class="row">
-        <label class="check"><input id="s-nat-aifirst" type="checkbox" ${nat.aiFirst !== false ? 'checked' : ''} ${disabledAttr(ro)}>所有自然语言指令先经过 AI 决策</label>
-        <label class="field"><span>关键词重排周期（周，最多 10 周）</span><input id="s-nat-review" type="number" min="1" max="10" value="${Number(nat.reviewWeeks) || 3}" style="width:90px" ${disabledAttr(ro)}></label>
-        <label class="field"><span>最近 7 天用量达到</span><input id="s-nat-weekly" type="number" min="1" max="5000" value="${Number(nat.weeklyCommands) || 100}" style="width:90px" ${disabledAttr(ro)}></label>
-        <label class="field"><span>提醒对象 QQ 号（留空=第一个信任成员）</span><input id="s-nat-notify" value="${esc(nat.notifyUid || '')}" style="width:260px" ${disabledAttr(ro)}></label>
-      </div>
-      <label class="field"><span>保留的快捷关键词（最多 15 个，每行“说法 = 动作”）</span><textarea id="s-nat-keywords" placeholder="列出群成员 = list-members&#10;禁言 = mute&#10;解禁 = unmute" ${disabledAttr(ro)}>${esc(natKeywords)}</textarea></label>
-      <p class="hint">只有 AI 超时 / 不可用时才会用到这些关键词；到重排周期（默认 3 周，最多 10 周）或最近 7 天用满上面的次数（默认 100 次）时，插件会按最近常用动作自动重排，并 @ 提醒对象。关键词最多保存 15 条，动作名可参考「管理功能」清单。</p>
+      <p class="hint">示例：@机器人 看看群里有多少人；@机器人 禁言“某某”10分钟；也可以直接 @ 要处理的成员再说动作。白名单成员可用 /设备、/余额、/重启（/重启 需二次确认）。</p>
+      ${advBlock('cmd-adv', `
+        <div class="grid cols-3">
+          <label class="field"><span>免@续聊（秒，0=关闭）</span><input id="s-follow-up" type="number" min="0" max="600" value="${s.commands.followUpSec}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>重启二次确认（秒）</span><input id="s-restart-confirm" type="number" min="0" max="300" value="${s.commands.restartConfirmSec}" ${disabledAttr(ro)}></label>
+        </div>
+        <label class="field"><span>允许使用的成员 QQ 号（每行一个；信任成员自动允许）</span><textarea id="s-cmd-users" ${disabledAttr(ro)}>${esc(lines(s.commands.allowUsers))}</textarea></label>
+        <div class="row" style="margin-bottom:8px">
+          <input id="cmd-q" class="grow" placeholder="搜索成员昵称 / QQ 号">
+          <button id="cmd-search" class="btn">搜索</button>
+        </div>
+        <div id="cmd-results" class="list" style="margin-bottom:10px"></div>
+        <h4 class="sub-title">自然语言决策</h4>
+        <div class="row">
+          <label class="check"><input id="s-nat-aifirst" type="checkbox" ${nat.aiFirst !== false ? 'checked' : ''} ${disabledAttr(ro)}>自然语言指令先经过 AI 决策</label>
+          <label class="field" style="margin-bottom:0"><span>重排周期（周）</span><input id="s-nat-review" type="number" min="1" max="10" value="${Number(nat.reviewWeeks) || 3}" style="width:90px" ${disabledAttr(ro)}></label>
+          <label class="field" style="margin-bottom:0"><span>7 天用量达到</span><input id="s-nat-weekly" type="number" min="1" max="5000" value="${Number(nat.weeklyCommands) || 100}" style="width:90px" ${disabledAttr(ro)}></label>
+          <label class="field" style="margin-bottom:0"><span>提醒对象 QQ（留空=第一个信任成员）</span><input id="s-nat-notify" value="${esc(nat.notifyUid || '')}" style="width:200px" ${disabledAttr(ro)}></label>
+        </div>
+        <label class="field"><span>保留的快捷关键词（最多 15 个，每行“说法 = 动作”）</span><textarea id="s-nat-keywords" placeholder="列出群成员 = list-members&#10;禁言 = mute&#10;解禁 = unmute" ${disabledAttr(ro)}>${esc(natKeywords)}</textarea></label>
+        <p class="hint">只有 AI 超时或不可用时才会用到这些关键词；到重排周期或用满次数时会按最近常用动作自动重排并 @ 提醒对象。</p>
+      `, '白名单、免@续聊与关键词')}
     </div>
 
     <div class="card">
       <h3>AI 辅助审核 <span class="sub">总开关关闭后所有 AI 功能停用，全部走本地规则</span></h3>
-      <p class="hint" style="margin-bottom:10px;line-height:1.8">
-        新手这样填：① 已经装好 dsh 模型 → 选「DSH 当前会话模型」，不用填其他；② 想用其他厂商 → 选「OpenAI 兼容接口」，点“快速选择厂商”，再填 API Key；③ 保存后点“测试当前模型”，能看到判定结果就说明配通了。
-      </p>
       <div class="row">
-        <label class="check"><input id="ai-master" type="checkbox" ${ai.master !== false ? 'checked' : ''} ${disabledAttr(ro)}>AI 总开关（关闭后所有 AI 功能失效）</label>
+        <label class="check"><input id="ai-master" type="checkbox" ${ai.master !== false ? 'checked' : ''} ${disabledAttr(ro)}>AI 总开关</label>
         <label class="check"><input id="ai-enabled" type="checkbox" ${ai.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用 AI 审核</label>
-        <label class="check"><input id="ai-vision" type="checkbox" ${aiVision.enabled ? 'checked' : ''} ${disabledAttr(ro)}>分析图片（需视觉模型）</label>
-        <label class="field"><span>单条最多图片</span><input id="ai-max-images" type="number" min="1" max="5" value="${Number(aiVision.maxImages) || 3}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>单张上限（MB）</span><input id="ai-max-mb" type="number" min="1" max="8" step="0.5" value="${Number(((Number(aiVision.maxBytes) || 3145728) / 1048576).toFixed(1))}" ${disabledAttr(ro)}></label>
         <span class="pill ${aiStatus.available ? 'ok' : 'off'}">${aiStatus.available ? '模型可用：' + esc(aiStatus.model || '') : esc(aiStatus.reason || '未配置模型')}</span>
         <span class="pill ${aiStatus.vision && aiStatus.vision.ready ? 'ok' : 'off'}">${aiStatus.vision && aiStatus.vision.ready ? '可读图' : '图片分析不可用'}</span>
       </div>
+      <p class="hint" style="margin-top:8px">新手三步：① 已装好 dsh 模型 → 选「DSH 当前会话模型」；② 用其他厂商 → 选「OpenAI 兼容接口」，点「快速选择厂商」后填 API Key；③ 点「测试当前模型」能看到判定结果就说明配通了。</p>
       <div class="grid cols-3" style="margin-top:10px">
         <label class="field"><span>接入方式</span>
           <select id="ai-provider" ${disabledAttr(ro)}>
@@ -1898,100 +1838,121 @@ function renderSettings(el) {
         <label class="field" id="ai-base-field"><span>接口地址（OpenAI 兼容，通常以 /v1 结尾）</span><input id="ai-base" value="${esc(ai.baseUrl || '')}" placeholder="https://api.deepseek.com/v1" ${disabledAttr(ro)}></label>
         <label class="field" id="ai-key-field"><span>API Key（留空不修改；本地模型可留空）</span><input id="ai-key" type="password" placeholder="${ai.apiKeySet ? '已设置，留空不变' : '填写厂商密钥'}" ${disabledAttr(ro)}></label>
       </div>
-      <div class="grid cols-3">
-        <label class="field"><span>超时（毫秒）</span><input id="ai-timeout" type="number" min="1000" max="60000" value="${Number(ai.timeoutMs) || 8000}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>最大输出 tokens</span><input id="ai-tokens" type="number" min="32" max="2000" value="${Number(ai.maxTokens) || 512}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>最低置信度（0-1）</span><input id="ai-minconf" type="number" min="0" max="1" step="0.05" value="${ai.minConfidence == null ? 0.7 : ai.minConfidence}" ${disabledAttr(ro)}></label>
-      </div>
-      <div class="row" style="gap:16px">
-        <label class="check"><input id="ai-mod" type="checkbox" ${aiMod.enabled ? 'checked' : ''} ${disabledAttr(ro)}>违规防护接入 AI</label>
-        <label class="field"><span>处理方式</span>
-          <select id="ai-mod-mode" ${disabledAttr(ro)}>
-            <option value="auto" ${aiMod.mode === 'auto' ? 'selected' : ''}>识别即处置</option>
-            <option value="suggest" ${aiMod.mode === 'suggest' ? 'selected' : ''}>只记录建议</option>
-          </select></label>
-        <label class="field"><span>最短检测字数</span><input id="ai-mod-min" type="number" min="1" max="200" value="${Number(aiMod.minChars) || 4}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>每群每分钟上限</span><input id="ai-mod-rate" type="number" min="1" max="600" value="${Number(aiMod.maxPerMinute) || 30}" ${disabledAttr(ro)}></label>
-        <label class="check"><input id="ai-img" type="checkbox" ${aiMod.analyzeImages ? 'checked' : ''} ${disabledAttr(ro)}>违规防护分析图片</label>
-      </div>
-      <div class="row" style="gap:16px">
-        <label class="check"><input id="ai-join" type="checkbox" ${aiJoin.enabled ? 'checked' : ''} ${disabledAttr(ro)}>入群审批接入 AI</label>
-        <label class="field"><span>处理方式</span>
-          <select id="ai-join-mode" ${disabledAttr(ro)}>
-            <option value="suggest" ${aiJoin.mode === 'suggest' ? 'selected' : ''}>只给建议</option>
-            <option value="auto" ${aiJoin.mode === 'auto' ? 'selected' : ''}>AI 全权判断</option>
-          </select></label>
-        <label class="field"><span>启用时段</span>
-          <select id="ai-join-sched" ${disabledAttr(ro)}>
-            <option value="always" ${aiSchedule.mode === 'always' ? 'selected' : ''}>全天 24 小时</option>
-            <option value="day" ${aiSchedule.mode === 'day' ? 'selected' : ''}>仅白天</option>
-            <option value="night" ${aiSchedule.mode === 'night' ? 'selected' : ''}>仅晚上</option>
-            <option value="active" ${aiSchedule.mode === 'active' ? 'selected' : ''}>群活跃时</option>
-          </select></label>
-        <label class="field"><span>白天开始（时）</span><input id="ai-day-start" type="number" min="0" max="23" value="${Number(aiSchedule.dayStart ?? 8)}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>白天结束（时）</span><input id="ai-day-end" type="number" min="1" max="24" value="${Number(aiSchedule.dayEnd ?? 22)}" ${disabledAttr(ro)}></label>
-        <label class="field"><span>活跃判定（分钟）</span><input id="ai-idle" type="number" min="1" max="1440" value="${Number(aiSchedule.idleMinutes ?? 30)}" ${disabledAttr(ro)}></label>
+      <div class="row">
         <button id="ai-test" class="btn" ${disabledAttr(ro)}>测试当前模型</button>
-        <span id="ai-test-result" class="hint">测试使用已保存的配置，改完请先保存</span>
+        <span id="ai-test-result" class="hint">测试使用已保存的配置</span>
       </div>
-      <div class="row" style="gap:16px">
-        <label class="check"><input id="ai-quiz" type="checkbox" ${aiQuiz.enabled ? 'checked' : ''} ${disabledAttr(ro)}>入群验证由 AI 随机出题</label>
-        <label class="field"><span>题型</span>
-          <select id="ai-quiz-mode" ${disabledAttr(ro)}>
-            <option value="mixed" ${aiQuiz.mode === 'mixed' ? 'selected' : ''}>算术 + 日常</option>
-            <option value="arithmetic" ${aiQuiz.mode === 'arithmetic' ? 'selected' : ''}>只出算术</option>
-            <option value="daily" ${aiQuiz.mode === 'daily' ? 'selected' : ''}>只出日常常识</option>
-          </select></label>
-        <label class="check"><input id="ai-quiz-judge" type="checkbox" ${aiQuiz.judge ? 'checked' : ''} ${disabledAttr(ro)}>答案不一致时让 AI 判卷</label>
-      </div>
-      <p class="hint">AI 只处理本地词表/正则没命中的消息；开启图片分析后会一起判断图片里的辱骂、广告和二维码。入群审批只在所选时段生效，AI 不确定会转人工；AI 出题失败会回退本地题库，本地比对不一致时可再让 AI 判卷。模型超时、断网或输出不合规都会自动回退，不会误踢。</p>
+      ${advBlock('ai-adv', `
+        <div class="row">
+          <label class="check"><input id="ai-vision" type="checkbox" ${aiVision.enabled ? 'checked' : ''} ${disabledAttr(ro)}>分析图片（需视觉模型）</label>
+          <label class="field" style="margin-bottom:0"><span>单条最多图片</span><input id="ai-max-images" type="number" min="1" max="5" value="${Number(aiVision.maxImages) || 3}" ${disabledAttr(ro)}></label>
+          <label class="field" style="margin-bottom:0"><span>单张上限（MB）</span><input id="ai-max-mb" type="number" min="1" max="8" step="0.5" value="${Number(((Number(aiVision.maxBytes) || 3145728) / 1048576).toFixed(1))}" ${disabledAttr(ro)}></label>
+        </div>
+        <div class="grid cols-3">
+          <label class="field"><span>超时（毫秒）</span><input id="ai-timeout" type="number" min="1000" max="60000" value="${Number(ai.timeoutMs) || 8000}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>最大输出 tokens</span><input id="ai-tokens" type="number" min="32" max="2000" value="${Number(ai.maxTokens) || 512}" ${disabledAttr(ro)}></label>
+          <label class="field"><span>最低置信度（0-1）</span><input id="ai-minconf" type="number" min="0" max="1" step="0.05" value="${ai.minConfidence == null ? 0.7 : ai.minConfidence}" ${disabledAttr(ro)}></label>
+        </div>
+        <div class="row" style="gap:16px">
+          <label class="check"><input id="ai-mod" type="checkbox" ${aiMod.enabled ? 'checked' : ''} ${disabledAttr(ro)}>违规防护接入 AI</label>
+          <label class="field" style="margin-bottom:0"><span>处理方式</span>
+            <select id="ai-mod-mode" ${disabledAttr(ro)}>
+              <option value="auto" ${aiMod.mode === 'auto' ? 'selected' : ''}>识别即处置</option>
+              <option value="suggest" ${aiMod.mode === 'suggest' ? 'selected' : ''}>只记录建议</option>
+            </select></label>
+          <label class="field" style="margin-bottom:0"><span>最短检测字数</span><input id="ai-mod-min" type="number" min="1" max="200" value="${Number(aiMod.minChars) || 4}" ${disabledAttr(ro)}></label>
+          <label class="field" style="margin-bottom:0"><span>每群每分钟上限</span><input id="ai-mod-rate" type="number" min="1" max="600" value="${Number(aiMod.maxPerMinute) || 30}" ${disabledAttr(ro)}></label>
+          <label class="check"><input id="ai-img" type="checkbox" ${aiMod.analyzeImages ? 'checked' : ''} ${disabledAttr(ro)}>违规防护分析图片</label>
+        </div>
+        <div class="row" style="gap:16px">
+          <label class="check"><input id="ai-join" type="checkbox" ${aiJoin.enabled ? 'checked' : ''} ${disabledAttr(ro)}>入群审批接入 AI</label>
+          <label class="field" style="margin-bottom:0"><span>处理方式</span>
+            <select id="ai-join-mode" ${disabledAttr(ro)}>
+              <option value="suggest" ${aiJoin.mode === 'suggest' ? 'selected' : ''}>只给建议</option>
+              <option value="auto" ${aiJoin.mode === 'auto' ? 'selected' : ''}>AI 全权判断</option>
+            </select></label>
+          <label class="field" style="margin-bottom:0"><span>启用时段</span>
+            <select id="ai-join-sched" ${disabledAttr(ro)}>
+              <option value="always" ${aiSchedule.mode === 'always' ? 'selected' : ''}>全天 24 小时</option>
+              <option value="day" ${aiSchedule.mode === 'day' ? 'selected' : ''}>仅白天</option>
+              <option value="night" ${aiSchedule.mode === 'night' ? 'selected' : ''}>仅晚上</option>
+              <option value="active" ${aiSchedule.mode === 'active' ? 'selected' : ''}>群活跃时</option>
+            </select></label>
+          <label class="field" style="margin-bottom:0"><span>白天开始（时）</span><input id="ai-day-start" type="number" min="0" max="23" value="${Number(aiSchedule.dayStart ?? 8)}" ${disabledAttr(ro)}></label>
+          <label class="field" style="margin-bottom:0"><span>白天结束（时）</span><input id="ai-day-end" type="number" min="1" max="24" value="${Number(aiSchedule.dayEnd ?? 22)}" ${disabledAttr(ro)}></label>
+          <label class="field" style="margin-bottom:0"><span>活跃判定（分钟）</span><input id="ai-idle" type="number" min="1" max="1440" value="${Number(aiSchedule.idleMinutes ?? 30)}" ${disabledAttr(ro)}></label>
+        </div>
+        <div class="row" style="gap:16px">
+          <label class="check"><input id="ai-quiz" type="checkbox" ${aiQuiz.enabled ? 'checked' : ''} ${disabledAttr(ro)}>入群验证由 AI 随机出题</label>
+          <label class="field" style="margin-bottom:0"><span>题型</span>
+            <select id="ai-quiz-mode" ${disabledAttr(ro)}>
+              <option value="mixed" ${aiQuiz.mode === 'mixed' ? 'selected' : ''}>算术 + 日常</option>
+              <option value="arithmetic" ${aiQuiz.mode === 'arithmetic' ? 'selected' : ''}>只出算术</option>
+              <option value="daily" ${aiQuiz.mode === 'daily' ? 'selected' : ''}>只出日常常识</option>
+            </select></label>
+          <label class="check"><input id="ai-quiz-judge" type="checkbox" ${aiQuiz.judge ? 'checked' : ''} ${disabledAttr(ro)}>答案不一致时让 AI 判卷</label>
+        </div>
+        <p class="hint">AI 只处理本地词表/正则没命中的消息；入群审批只在所选时段生效，AI 不确定会转人工；出题失败会回退本地题库。模型超时、断网或输出不合规都会自动回退，不会误踢。</p>
+      `, '图像、阈值与各功能接入')}
     </div>
 
     <div class="card">
-      <h3>安全</h3>
-      <dl class="kv">
-        <dt>当前账户</dt><dd>管理员（全部权限）</dd>
-        <dt>面板密码</dt><dd>${state.security?.initialized ? '已设置，可在下方修改' : '尚未设置'}</dd>
-      </dl>
-      <div class="grid cols-2" style="margin-top:12px">
+      <h3>面板与安全 <span class="sub">局域网访问地址与登录密码</span></h3>
+      <div class="grid cols-3">
+        <label class="check"><input id="s-panel" type="checkbox" ${s.panel.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用面板</label>
+        <label class="field"><span>监听地址</span><input id="s-host" value="${esc(s.panel.host)}" ${disabledAttr(ro)}></label>
+        <label class="field"><span>端口</span><input id="s-port" type="number" value="${s.panel.port}" ${disabledAttr(ro)}></label>
+      </div>
+      <p class="hint">当前地址：${(panel.urls || []).map(esc).join(' · ') || '未启动'}。改监听地址或端口后会自动重启面板。</p>
+      <h4 class="sub-title">面板密码</h4>
+      <div class="grid cols-3">
         <label class="field"><span>当前密码</span><input id="pw-current" type="password"></label>
         <label class="field"><span>新密码</span><input id="pw-new" type="password"></label>
+        <div class="row" style="align-items:flex-end"><button id="pw-save" class="btn">修改密码</button></div>
       </div>
-      <button id="pw-save" class="btn">修改密码</button>
       <p class="hint">${pwdRule}</p>
-    </div>
-
-    <div class="card">
-      <h3>配置备份与恢复</h3>
-      <div class="row">
-        <button id="cfg-export" class="btn">导出配置 JSON</button>
-        <button id="cfg-import" class="btn danger">导入配置</button>
-      </div>
-      <p class="hint">导出的文件包含词表、按群配置、公告、黑名单；不含任何密钥（AI 密钥、协议端 token）。</p>
-    </div>
-
-    <div class="card">
-      <h3>兼容性自检</h3>
-      <div class="hint">Node ${esc(compat.node || '-')} · ${esc(compat.platform || '-')}/${esc(compat.arch || '-')} · 内核/系统 ${esc(compat.release || '-')}</div>
-      <div class="list" style="margin-top:10px">
-        ${(compat.checks || []).map((c) => {
-          const tone = c.ok ? 'ok' : (c.level === 'required' ? 'bad' : 'warn');
-          const text = c.ok ? '通过' : (c.level === 'required' ? '不通过' : '注意');
-          return `<div class="item"><div class="main"><div class="title"><span class="pill ${tone}">${text}</span> ${esc(c.label)}</div>
-            <div class="meta">${esc(c.detail)}</div>${(!c.ok && c.hint) ? `<div class="meta" style="color:var(--warn)">${esc(c.hint)}</div>` : ''}</div></div>`;
-        }).join('') || '<div class="empty">兼容性数据不可用</div>'}
-      </div>
-      <div class="row" style="margin-top:10px">
-        <button id="compat-net" class="btn">网络连通性检测</button>
-        ${net ? `<span class="pill ${net.ok ? 'ok' : 'bad'}">${net.ok ? 'QQ 接口可达' : '网络不可达'}</span>` : ''}
-      </div>
-      ${net && net.results ? `<div class="mono" style="margin-top:6px">${net.results.map((x) => esc(x.name + (x.ok ? ` 可达（HTTP ${x.status}）` : ` 失败：${x.error || ''}`))).join(' · ')}</div>` : ''}
-    </div>
-
-    <div class="card">
-      <h3>运行信息</h3>
-      <div class="mono">数据目录：${esc(state.boot.dataDir || '')}</div>
-      <div class="mono">版本：${esc(state.boot.version || '')} · 无 AI 依赖</div>
+      ${advBlock('sys-adv', `
+        <label class="field"><span>界面语言</span>
+          <select id="s-language">
+            <option value="zh-CN" ${(s.language || 'zh-CN') === 'zh-CN' ? 'selected' : ''}>简体中文</option>
+            <option value="en" ${s.language === 'en' ? 'selected' : ''}>English</option>
+          </select></label>
+        <h4 class="sub-title">安全告警通知对象</h4>
+        <div class="grid cols-2">
+          <label class="field"><span>通知对象昵称（必填）</span><input id="s-notify-name" value="${esc(s.panel.notifyName)}" placeholder="例如：群主昵称" ${disabledAttr(ro)}></label>
+          <label class="field"><span>成员 QQ 号（可留空）</span><input id="s-notify-uid" value="${esc(s.panel.notifyOpenid)}" placeholder="不知道就留空；同名时再填" ${disabledAttr(ro)}></label>
+        </div>
+        <label class="field"><span>从成员列表选择（自动填入昵称与 QQ 号）</span>
+          <select id="s-notify-member" ${disabledAttr(ro)}><option value="">加载中…</option></select></label>
+        <div class="row">
+          <button id="s-notify-check" class="btn">验证通知对象</button>
+          <span id="s-notify-result" class="hint"></span>
+        </div>
+        <p class="hint">信任成员触发越权指令时向所有群通告并 @ 这里的成员；留空 QQ 号时按昵称唯一匹配。</p>
+        <h4 class="sub-title">配置备份与恢复</h4>
+        <div class="row">
+          <button id="cfg-export" class="btn">导出配置 JSON</button>
+          <button id="cfg-import" class="btn danger">导入配置</button>
+        </div>
+        <p class="hint">导出包含词表、按群配置、公告、黑名单；不含任何密钥。</p>
+        <h4 class="sub-title">兼容性与运行信息</h4>
+        <div class="hint">Node ${esc(compat.node || '-')} · ${esc(compat.platform || '-')}/${esc(compat.arch || '-')} · 内核/系统 ${esc(compat.release || '-')}</div>
+        <div class="list" style="margin-top:10px">
+          ${(compat.checks || []).map((c) => {
+            const tone = c.ok ? 'ok' : (c.level === 'required' ? 'bad' : 'warn');
+            const text = c.ok ? '通过' : (c.level === 'required' ? '不通过' : '注意');
+            return `<div class="item"><div class="main"><div class="title"><span class="pill ${tone}">${text}</span> ${esc(c.label)}</div>
+              <div class="meta">${esc(c.detail)}</div>${(!c.ok && c.hint) ? `<div class="meta" style="color:var(--warn)">${esc(c.hint)}</div>` : ''}</div></div>`;
+          }).join('') || '<div class="empty">兼容性数据不可用</div>'}
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="compat-net" class="btn">网络连通性检测</button>
+          ${net ? `<span class="pill ${net.ok ? 'ok' : 'bad'}">${net.ok ? 'QQ 接口可达' : '网络不可达'}</span>` : ''}
+        </div>
+        ${net && net.results ? `<div class="mono" style="margin-top:6px">${net.results.map((x) => esc(x.name + (x.ok ? ` 可达（HTTP ${x.status}）` : ` 失败：${x.error || ''}`))).join(' · ')}</div>` : ''}
+        <div class="mono" style="margin-top:10px">数据目录：${esc(state.boot.dataDir || '')}</div>
+        <div class="mono">版本：v${esc(state.boot.version || '')}</div>
+      `, '语言、通知、备份与兼容性')}
     </div>
 
     <div class="row" style="margin-top:14px">
@@ -2651,7 +2612,7 @@ function renderSettings(el) {
     state.net = r.ok
       ? (r.data.network || null)
       : { ok: false, results: [{ name: '检测失败', ok: false, error: r.error?.message || '未知错误' }] };
-    renderSettings(el);
+    render();
   });
 }
 
