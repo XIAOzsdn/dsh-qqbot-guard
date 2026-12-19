@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#070b18">
   <title>青衫群管 · 控制台</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -59,7 +60,7 @@
   </div>
 
   <div id="app" class="hidden">
-    <header class="topbar">
+    <aside class="sidebar">
       <div class="brand small">
         <span class="logo">青</span>
         <div>
@@ -67,18 +68,28 @@
           <p id="panel-url">控制台</p>
         </div>
       </div>
-      <div class="top-actions">
-        <span id="role-badge" class="badge">未登录</span>
-        <span id="bot-badge" class="badge off">未连接</span>
+      <nav id="tabs" class="tabs"></nav>
+      <div class="side-foot">
+        <div class="status-stack">
+          <span id="role-badge" class="badge">未登录</span>
+          <span id="bot-badge" class="badge off">未连接</span>
+        </div>
         <button id="logout" class="btn ghost" type="button">退出</button>
       </div>
-    </header>
+    </aside>
 
-    <nav id="tabs" class="tabs"></nav>
-
-    <main>
-      <section id="view"></section>
-    </main>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="crumb">
+          <h2 id="page-title">总览</h2>
+          <span class="crumb-sub">改动自动保存 · 状态实时同步</span>
+        </div>
+        <div class="top-actions"></div>
+      </header>
+      <main>
+        <section id="view"></section>
+      </main>
+    </div>
   </div>
 
   <div id="modal" class="modal hidden">
