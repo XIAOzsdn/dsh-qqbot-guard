@@ -1846,6 +1846,9 @@ window.__ModuleLoader__.load({
       var napTestState = useState(null);
       var napTest = napTestState[0];
       var setNapTest = napTestState[1];
+      var napConnectState = useState(false);
+      var napConnecting = napConnectState[0];
+      var setNapConnecting = napConnectState[1];
       var backendDiagState = useState(null);
       var backendDiag = backendDiagState[0];
       var setBackendDiag = backendDiagState[1];
@@ -1987,6 +1990,29 @@ window.__ModuleLoader__.load({
         }
         var d = r.data || {};
         setNapTest({ text: '已连接：' + (d.nickname || '未知账号') + '（' + (d.selfId || '-') + '），协议端可见 ' + ((d.groups || []).length) + ' 个群' });
+      }
+
+      // 手动连接：直接按当前填写的地址与 Token 建连（自动连接仍是主路径）
+      async function runManualConnect() {
+        var cfg = draft.napcat || {};
+        var b = cfg.backend || 'llonebot';
+        var wsUrl = String((cfg.wsUrlByBackend || {})[b] || (b === 'custom' ? (cfg.wsUrl || '') : napcatBackendInfo(b).ws) || '').trim();
+        var body = { wsUrl: wsUrl };
+        // 留空则不传 token，后端沿用已保存的 token
+        if (String(napToken || '').trim()) body.token = String(napToken).trim();
+        setNapConnecting(true);
+        setNapTest({ busy: true, text: '正在手动连接…' });
+        try {
+          var r = await api('napcat/connect', body);
+          if (!r.ok) {
+            setNapTest({ text: (r.error && r.error.message) || '手动连接失败', bad: true });
+            return;
+          }
+          var d = r.data || {};
+          setNapTest({ text: d.message || ('已手动连接 ' + (d.wsUrl || wsUrl)) });
+        } finally {
+          setNapConnecting(false);
+        }
       }
 
       // 自动探测本机 NapCat / LLOneBot：读出端口与 token 并回填表单，新用户不用手查配置文件
@@ -2291,7 +2317,9 @@ window.__ModuleLoader__.load({
             })),
           h('div', { className: 'qqg-row' },
             h(Btn, { disabled: !!(napTest && napTest.busy), onClick: function () { void runBackendStart(); } }, '立即启动协议端'),
-            h(Btn, { onClick: function () { void loadBackendDiag(); } }, '检查协议端状态')),
+            h(Btn, { onClick: function () { void loadBackendDiag(); } }, '检查协议端状态'),
+            h(Btn, { disabled: napConnecting, onClick: function () { void runManualConnect(); } }, napConnecting ? '连接中…' : '手动连接')),
+          h('p', { className: 'qqg-hint' }, '自动连接为主路径：启动时自动探测并连接；手动连接为兜底，直接按上面填写的地址与 Token 建连，成功后自动重连沿用该地址。'),
           backendDiag ? h('div', { className: 'qqg-note' },
             backendDiag.stateMessage
               ? h('div', {
