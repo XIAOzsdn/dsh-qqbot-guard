@@ -1,7 +1,7 @@
-/** v1.1.0 新增能力：模糊匹配、媒体检测、观察期、黑名单、指令、答题、按群覆盖、双密码。 */
+/** v1.1.0 新增能力：模糊匹配、媒体检测、观察期、黑名单、指令、答题、按群覆盖、面板认证。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../lib/store.js';
@@ -207,30 +207,40 @@ test('首次设密、密码策略、会话与登录限流', () => {
   assert.equal(checkPasswordPolicy('Admin 1234').ok, false);
   assert.equal(checkPasswordPolicy('Admin1234').ok, true);
 
-  // 首次初始化：两个角色密码不能相同，必须符合策略
-  assert.equal(auth.setup({ adminPassword: 'Admin1234', operatorPassword: 'Admin1234' }).ok, false);
-  assert.equal(auth.setup({ adminPassword: 'abcdefgh', operatorPassword: 'Operator123' }).ok, false);
-  assert.equal(auth.setup({ adminPassword: 'Admin1234', operatorPassword: 'Operator123' }).ok, true);
+  // 首次初始化：只有一个账户，密码必须符合策略
+  assert.equal(auth.setup({ password: 'abcdefgh' }).ok, false);
+  assert.equal(auth.setup({ password: 'Admin1234' }).ok, true);
   assert.equal(auth.status().initialized, true);
   assert.equal(auth.verify('Admin1234'), 'admin');
-  assert.equal(auth.verify('Operator123'), 'operator');
-  assert.equal(auth.setup({ adminPassword: 'Other1234', operatorPassword: 'Other5678' }).ok, false);
+  assert.equal(auth.verify('Wrong1234'), null);
+  assert.equal(auth.setup({ password: 'Other1234' }).ok, false);
 
   // 初始化结果落盘，重启后仍可登录
   const again = new AuthStore(dir);
   assert.equal(again.status().initialized, true);
   assert.equal(again.verify('Admin1234'), 'admin');
 
-  // 修改密码同样要求字母 + 数字，且不能与另一角色相同
-  assert.equal(auth.changePassword('operator', 'newpass').ok, false);
-  assert.equal(auth.changePassword('operator', 'Admin1234').ok, false);
-  assert.equal(auth.changePassword('operator', 'Newpass123').ok, true);
-  assert.equal(auth.verify('Newpass123', 'operator'), 'operator');
-  assert.equal(auth.verify('Operator123', 'operator'), null);
+  // 旧版双密码文件：取最高管理员凭据继续可用，无需重新设密
+  writeFileSync(join(dir, 'security.json'), JSON.stringify({
+    version: 2,
+    initialized: true,
+    admin: auth.data.credential,
+    operator: auth.data.credential,
+    updatedAt: '',
+  }));
+  const legacy = new AuthStore(dir);
+  assert.equal(legacy.status().initialized, true);
+  assert.equal(legacy.verify('Admin1234'), 'admin');
+
+  // 修改密码同样要求字母 + 数字
+  assert.equal(auth.changePassword('newpass').ok, false);
+  assert.equal(auth.changePassword('Newpass123').ok, true);
+  assert.equal(auth.verify('Newpass123'), 'admin');
+  assert.equal(auth.verify('Admin1234'), null);
 
   const sessions = new SessionStore({ ttlMs: 1000 });
-  const s = sessions.create('admin', '127.0.0.1');
-  assert.equal(sessions.get(s.token)?.role, 'admin');
+  const s = sessions.create('127.0.0.1');
+  assert.equal(sessions.get(s.token)?.ip, '127.0.0.1');
   assert.equal(sessions.get('nope'), null);
   sessions.dispose();
 
