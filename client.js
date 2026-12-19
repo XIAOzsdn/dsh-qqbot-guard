@@ -1791,7 +1791,7 @@ window.__ModuleLoader__.load({
       var quick = (info && info.quick) || [];
       var loggedIn = !!(webui && webui.isLogin);
       var tone = !webui ? 'off' : (loggedIn ? 'ok' : (webui.reachable ? 'warn' : 'bad'));
-      var toneText = !webui ? '读取中…'
+      var toneText = !webui ? '未提供 WebUI'
         : loggedIn ? '已登录'
           : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : 'WebUI 不可达');
       var phaseText = '';
