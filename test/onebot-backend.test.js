@@ -190,6 +190,15 @@ test('协议端预设：默认 LLOneBot，Lagrange 排最后，未知 id 回退 
   assert.match(BACKENDS.lagrange.label, /停止维护/u);
 });
 
+test('WebUI 地址不做预设：留空即由插件实时读取协议端 webui.json', () => {
+  assert.equal(normalizeSettings({ napcat: { backend: 'llonebot', webuiUrl: '' } }).value.napcat.webuiUrl, '');
+  assert.equal(normalizeSettings({ napcat: { backend: 'napcat', webuiUrl: '' } }).value.napcat.webuiUrl, '');
+  assert.equal(normalizeSettings({ napcat: { backend: 'lagrange', webuiUrl: '' } }).value.napcat.webuiUrl, '');
+  assert.equal(normalizeSettings({ napcat: { backend: 'llonebot', webuiUrl: 'http://192.168.1.5:3080' } }).value.napcat.webuiUrl, 'http://192.168.1.5:3080', '用户显式填写的地址保留');
+  // 只填 127.0.0.1:3080 时自动补 http://
+  assert.equal(normalizeSettings({ napcat: { backend: 'llonebot', webuiUrl: '127.0.0.1:3080' } }).value.napcat.webuiUrl, 'http://127.0.0.1:3080');
+});
+
 test('resolveBackendConfig：用户填写优先，留空用预设', () => {
   const lagrange = resolveBackendConfig({ backend: 'lagrange', wsUrl: '' });
   assert.equal(lagrange.wsUrl, 'ws://127.0.0.1:8081');
