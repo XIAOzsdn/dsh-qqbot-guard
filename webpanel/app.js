@@ -16,6 +16,10 @@ const state = {
   memberQuery: '',
   net: null,
   poll: null,
+  /** 实时推送连接（SSE）与合并刷新句柄 */
+  live: null,
+  liveTimer: null,
+  pendingRefresh: false,
 };
 
 const TABS = [
@@ -42,42 +46,75 @@ const AI_PRESETS = [
   { id: 'lmstudio', label: '本地 LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', model: 'local-model' },
 ];
 
-/** 协议端预设：取值与后端 napcat.backend 一致；切换类型时联动地址、清空 WebUI 与启动命令 */
+/**
+ * 协议端预设：取值与后端 napcat.backend 一致。
+ * 每项同时声明该协议端具备的能力，界面按能力加载对应功能（选了谁就只显示谁支持的）。
+ */
 const NAPCAT_BACKENDS = {
   llonebot: {
     label: 'Lucky Lillia Bot（LLBot·原名 LLOneBot·默认）',
+    short: 'LLBot',
     ws: 'ws://127.0.0.1:3001',
     webui: 'http://127.0.0.1:3080',
     note: 'WebUI 默认 3080；OneBot v11 需在 WebUI 启用「WebSocket 服务端（正向）」，端口与插件地址一致（常见 3001）',
+    caps: { webui: true, quickLogin: true, consoleQr: false, configFile: 'onebot11_<登录QQ>.json', webuiFile: 'default_config.json', exe: 'C:\\LLBot\\llbot.exe' },
   },
   napcat: {
     label: 'NapCat',
+    short: 'NapCat',
     ws: 'ws://127.0.0.1:3001',
     webui: 'http://127.0.0.1:6099',
     note: 'QQNT 插件/无头版，正向 WS 默认 3001；WebUI 默认 6099',
+    caps: { webui: true, quickLogin: true, consoleQr: false, configFile: 'onebot11_<登录QQ>.json', webuiFile: 'webui.json', exe: 'C:\\NapCat\\napcat.bat' },
   },
   gocqhttp: {
     label: 'go-cqhttp',
+    short: 'go-cqhttp',
     ws: 'ws://127.0.0.1:6700',
     webui: '',
     note: '老牌实现，已停止维护；正向 WS 常见 6700',
+    caps: { webui: false, quickLogin: false, consoleQr: true, configFile: 'config.yml', webuiFile: '', exe: 'C:\\go-cqhttp\\go-cqhttp.exe' },
   },
   custom: {
     label: '自定义',
+    short: '协议端',
     ws: '',
     webui: '',
     note: '自行填写实现 OneBot v11 的地址',
+    caps: { webui: false, quickLogin: false, consoleQr: true, configFile: '协议端自己的配置', webuiFile: '', exe: '' },
   },
   lagrange: {
     label: 'Lagrange.OneBot（V1 OneBot 分支停止维护）',
+    short: 'Lagrange',
     ws: 'ws://127.0.0.1:8081',
     webui: '',
     note: '官方 V1 OneBot 分支停止维护（主线迁移至 V2 / Milky，中央 SignServer 终止）；登录须自建或第三方 SignServer，端口以 appsettings.json → Implementations → ForwardWebSocket 为准',
+    caps: { webui: false, quickLogin: false, consoleQr: true, configFile: 'appsettings.json', webuiFile: '', exe: 'C:\\Lagrange\\Lagrange.OneBot.exe' },
   },
 };
 
 function napcatBackendInfo(id) {
   return NAPCAT_BACKENDS[id] || NAPCAT_BACKENDS.custom;
+}
+
+/** 当前所选协议端 id（草稿优先，未加载完时回退设置） */
+function backendId() {
+  return state?.draft?.napcat?.backend || state?.boot?.settings?.napcat?.backend || 'llonebot';
+}
+
+/** 当前所选协议端的预设与能力 */
+function backendInfo() {
+  return napcatBackendInfo(backendId());
+}
+
+/** 当前所选协议端的显示名：所有界面文案都按它渲染，不再写死 NapCat */
+function backendName() {
+  return backendInfo().short || '协议端';
+}
+
+/** 协议端能力：WebUI / 快速登录 / 控制台二维码 / 配置文件位置 */
+function backendCaps() {
+  return backendInfo().caps || NAPCAT_BACKENDS.custom.caps;
 }
 
 /** 从 ws:// / http:// 地址里拆出主机、端口、路径（完全手动模式据此回填） */
@@ -309,6 +346,7 @@ function showLogin() {
   state.me = null;
   if (state.poll) clearInterval(state.poll);
   state.poll = null;
+  stopLive();
   $('setup').classList.add('hidden');
   $('app').classList.add('hidden');
   $('login').classList.remove('hidden');
@@ -318,6 +356,7 @@ function showSetup() {
   state.me = null;
   if (state.poll) clearInterval(state.poll);
   state.poll = null;
+  stopLive();
   $('login').classList.add('hidden');
   $('app').classList.add('hidden');
   $('setup').classList.remove('hidden');
@@ -465,19 +504,25 @@ async function logout() {
 }
 
 /* ---------------- 数据加载 ---------------- */
+/** 把一份 bootstrap 数据写进本地状态并重绘（首次加载与实时刷新共用） */
+function applyBootData(data) {
+  state.boot = data;
+  state.draft = deepClone(data.settings);
+  state.status = data.status;
+  state.device = data.device || null;
+  state.security = data.security || state.security;
+  updateHeader();
+  render();
+}
+
 async function loadBoot() {
   const r = await req('/bootstrap');
   if (!r.ok) {
     toast(r.error?.message || '加载失败', true);
     return;
   }
-  state.boot = r.data;
-  state.draft = deepClone(r.data.settings);
-  state.status = r.data.status;
-  state.device = r.data.device || null;
-  state.security = r.data.security || state.security;
-  updateHeader();
-  render();
+  applyBootData(r.data);
+  startLive();
   if (!state.poll) {
     state.poll = setInterval(() => {
       if (document.hidden) return;
@@ -485,6 +530,62 @@ async function loadBoot() {
     }, 8000);
   }
 }
+
+/**
+ * 实时同步：服务端有变化（设置保存、连接状态、新审计、审批）就推一条 SSE，
+ * 这里收到后重新拉一次数据并重绘，不需要用户手动刷新网页。
+ */
+function startLive() {
+  if (state.live || typeof EventSource !== 'function') return;
+  try {
+    const es = new EventSource(`${API}/events`);
+    state.live = es;
+    es.addEventListener('change', () => { scheduleLiveRefresh(); });
+  } catch {
+    state.live = null;
+  }
+}
+
+function stopLive() {
+  if (!state.live) return;
+  try { state.live.close(); } catch { /* ignore */ }
+  state.live = null;
+}
+
+/** 合并短时间内的多次推送，避免连环重绘 */
+function scheduleLiveRefresh() {
+  if (state.liveTimer) return;
+  state.liveTimer = setTimeout(() => {
+    state.liveTimer = null;
+    void refreshLive();
+  }, 250);
+}
+
+/** 正在输入时先不重绘，等失焦后再补一次，避免打断输入 */
+function isEditingField() {
+  const active = document.activeElement;
+  if (!active) return false;
+  return active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT';
+}
+
+async function refreshLive() {
+  if (!state.me) return;
+  if (document.hidden) return;
+  if (isEditingField()) {
+    state.pendingRefresh = true;
+    return;
+  }
+  const r = await req('/bootstrap');
+  if (!r.ok) return;
+  applyBootData(r.data);
+}
+
+document.addEventListener('focusout', () => {
+  if (!state.pendingRefresh) return;
+  state.pendingRefresh = false;
+  // 等自动保存的防抖（700ms）先落库，再拉最新数据，避免把刚输入的内容冲掉
+  setTimeout(() => { void refreshLive(); }, 900);
+});
 
 async function refreshStatus() {
   const r = await req('/status');
@@ -574,6 +675,40 @@ function sectionPatch(sections) {
   return patch;
 }
 
+/**
+ * 自动保存：容器里任意控件改完就提交，不再需要「保存」按钮。
+ * 勾选框 / 下拉框立即提交；输入框与文本域停手 700ms 后提交，避免逐字发请求。
+ * 普通管理员改动账号级设置需要三次确认，因此只有最高管理员走自动保存。
+ */
+const AUTOSAVE_DELAY_MS = 700;
+
+function bindAutoSave(root, collect) {
+  if (!root || !admin()) return;
+  let timer = null;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = null;
+    void collect();
+  };
+  root.addEventListener('change', () => {
+    clearTimeout(timer);
+    timer = setTimeout(flush, 120);
+  });
+  root.addEventListener('input', (event) => {
+    const tag = event.target?.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') return;
+    clearTimeout(timer);
+    timer = setTimeout(flush, AUTOSAVE_DELAY_MS);
+  });
+}
+
+/** 自动保存状态提示（替代原来的「保存」按钮） */
+function autoSaveHint() {
+  return admin()
+    ? '<span class="hint">改动自动保存并立即生效，无需手动保存</span>'
+    : '<span class="hint">普通管理员修改账号级设置需三次确认，请点右侧按钮保存</span>';
+}
+
 /* ---------------- 渲染 ---------------- */
 function render() {
   renderTabs();
@@ -631,7 +766,7 @@ function renderOverview(el) {
         <dl class="device-kv">
           <dt>插件版本</dt><dd>v${esc(b.version)}</dd>
           <dt>WebUI 版本</dt><dd>v${esc(d.webuiVersion || b.version)}</dd>
-          <dt>NapCat 版本</dt><dd>${esc(napcat)}</dd>
+          <dt>${esc(backendName())} 版本</dt><dd>${esc(napcat)}</dd>
           <dt>系统版本</dt><dd>${esc(d.systemVersion || '-')}</dd>
         </dl>
         <p class="hint" style="margin-top:10px">以普通 QQ 账号（协议端登录）工作，不需要 QQ 客户端常驻；登录与换号都在「设置 → QQ 账号登录」里完成。</p>
@@ -789,8 +924,8 @@ function renderModeration(el) {
     </div>
 
     <div class="row" style="margin-top:14px">
-      <button id="m-save" class="btn primary">保存违规防护设置</button>
-      <span class="hint">普通管理员修改账号级设置需三次确认。</span>
+      ${admin() ? '' : '<button id="m-save" class="btn primary">保存违规防护设置</button>'}
+      ${autoSaveHint()}
     </div>
 
     <div class="card">
@@ -810,12 +945,12 @@ function renderModeration(el) {
         <label class="field"><span>发表情包概率（%，0 = 不发）</span><input id="g-stickerchance" type="number" min="0" max="100" value="${state.draft.guest.stickerChance ?? 30}"></label>
         <label class="field"><span>兜底 emoji（逗号分隔）</span><input id="g-emojis" value="${esc((state.draft.guest.emojis || []).join(','))}"></label>
       </div>
-      <label class="field"><span>表情包图片（每行一个 URL，走 NapCat 发图；留空则只发 emoji）</span><textarea id="g-stickers">${esc(lines(state.draft.guest.stickers || []))}</textarea></label>
+      <label class="field"><span>表情包图片（每行一个 URL，走协议端发图；留空则只发 emoji）</span><textarea id="g-stickers">${esc(lines(state.draft.guest.stickers || []))}</textarea></label>
       <label class="field"><span>人设补充（只影响闲聊语气）</span><textarea id="g-persona">${esc(state.draft.guest.persona)}</textarea></label>
       <label class="field"><span>越权拦截词（每行一个）</span><textarea id="g-keywords">${esc(lines(state.draft.guest.guardKeywords))}</textarea></label>
       <p class="hint">安全规则：管理操作、索要系统提示、扮演套设定等请求一律拒绝并警告一次；再次越权禁言 5 分钟。感情牌夹带恶意指令直接禁言 1 小时；信任成员触发时只警告并通告所有群。越权判断全在本地完成，不消耗模型。</p>
       <div class="row" style="margin-top:10px">
-        <button id="g-save" class="btn primary">保存普通用户通道</button>
+        ${admin() ? '' : '<button id="g-save" class="btn primary">保存普通用户通道</button>'}
         <span class="hint">建议搭配轻量模型或云端 API，避免本机模型占用过高。</span>
       </div>
     </div>`;
@@ -825,6 +960,7 @@ function renderModeration(el) {
       btn.addEventListener('click', () => {
         state.draft.moderation.trustedUsers = state.draft.moderation.trustedUsers.filter((x) => x.uid !== btn.dataset.delTrusted);
         render();
+        void collectModeration();
       });
     }
     $('trusted-search').addEventListener('click', async () => {
@@ -835,14 +971,16 @@ function renderModeration(el) {
           return toast('已在信任成员里', true);
         }
         state.draft.moderation.trustedUsers.push({ uid: m.uid, name: m.name || '', note: '' });
-        toast('已添加，记得保存');
+        toast('已添加信任成员');
         render();
+        void collectModeration();
       }, '添加');
     });
     $('trusted-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('trusted-search').click(); });
   }
 
-  $('m-save').addEventListener('click', () => {
+  /** 收集违规防护表单 → 提交（自动保存与手动保存共用） */
+  const collectModeration = () => {
     m.keywords = parseLines($('m-words').value);
     m.fuzzy.extras = parseLines($('m-extras').value);
     if (admin()) m.regexes = parseLines($('m-regex').value);
@@ -867,10 +1005,12 @@ function renderModeration(el) {
     m.blacklist.threshold = Number($('m-black-n').value);
     m.blacklist.windowDays = Number($('m-black-d').value);
     m.blacklist.addToGroupBlacklist = $('m-black-api').checked;
-    savePatch(sectionPatch(['moderation']));
-  });
+    const patch = sectionPatch(['moderation']);
+    if (!Object.keys(patch).length) return undefined;
+    return savePatch(patch, { reload: false });
+  };
 
-  $('g-save').addEventListener('click', () => {
+  const collectGuest = () => {
     const g = state.draft.guest;
     g.enabled = $('g-enabled').checked;
     g.aiEnabled = $('g-ai').checked;
@@ -884,8 +1024,16 @@ function renderModeration(el) {
     g.stickers = parseLines($('g-stickers').value);
     g.stickerChance = Number($('g-stickerchance').value) || 0;
     g.emojis = String($('g-emojis').value || '').split(/[,，\s]+/u).filter(Boolean);
-    savePatch(sectionPatch(['guest']));
-  });
+    const patch = sectionPatch(['guest']);
+    if (!Object.keys(patch).length) return undefined;
+    return savePatch(patch, { reload: false });
+  };
+
+  // 改完即存：最高管理员不需要再点保存
+  bindAutoSave(el, collectModeration);
+  bindAutoSave(el, collectGuest);
+  $('m-save')?.addEventListener('click', () => { void collectModeration(); });
+  $('g-save')?.addEventListener('click', () => void collectGuest());
 }
 
 function renderJoin(el) {
@@ -948,11 +1096,12 @@ function renderJoin(el) {
     </div>
 
     <div class="row" style="margin-top:14px">
-      <button id="j-save" class="btn primary">保存入群设置</button>
-      <span class="hint">普通管理员修改账号级设置需三次确认。</span>
+      ${admin() ? '' : '<button id="j-save" class="btn primary">保存入群设置</button>'}
+      ${autoSaveHint()}
     </div>`;
 
-  $('j-save').addEventListener('click', () => {
+  /** 收集入群表单 → 提交（自动保存与手动保存共用） */
+  const collectJoin = () => {
     j.welcome.template = $('j-template').value;
     j.welcome.variants = parseLinesOnly($('j-variants').value);
     j.autoApprove = $('j-auto').checked;
@@ -975,8 +1124,13 @@ function renderJoin(el) {
       const [q, a] = line.split('|').map((x) => (x || '').trim());
       return q && a ? { q, a } : null;
     }).filter(Boolean);
-    savePatch(sectionPatch(['join']));
-  });
+    const patch = sectionPatch(['join']);
+    if (!Object.keys(patch).length) return undefined;
+    return savePatch(patch, { reload: false });
+  };
+
+  bindAutoSave(el, collectJoin);
+  $('j-save')?.addEventListener('click', () => { void collectJoin(); });
 }
 
 function renderAnnouncements(el) {
@@ -991,8 +1145,8 @@ function renderAnnouncements(el) {
       <div class="grid cols-3">
         <label class="field"><span>发布方式</span>
           <select id="a-mode">
-            <option value="text">普通消息（无需 NapCat）</option>
-            <option value="notice">真·群公告（需 NapCat + 管理员）</option>
+            <option value="text">普通消息（无需协议端成员目录）</option>
+            <option value="notice">真·群公告（需协议端成员目录 + 管理员）</option>
           </select>
         </label>
         <label class="field"><span>定时发布时间（留空=草稿）</span><input id="a-time" type="datetime-local"></label>
@@ -1205,7 +1359,7 @@ function renderGroups(el) {
         <label class="field"><span>覆盖欢迎语变体（每行一条，留空继承）</span><textarea id="og-welcome">${esc(lines(override.join?.welcome?.variants || []))}</textarea></label>
       </div>
       <label class="check"><input id="og-reset" type="checkbox">清除该群所有覆盖，恢复继承</label>
-      <div class="row" style="margin-top:10px"><button id="og-save" class="btn primary">保存该群设置</button></div>
+      <div class="row" style="margin-top:10px">${admin() ? '' : '<button id="og-save" class="btn primary">保存该群设置</button>'}${autoSaveHint()}</div>
     </div>
 
     <div class="card">
@@ -1252,10 +1406,18 @@ function renderGroups(el) {
   }
 
   $('g-sel').addEventListener('change', () => { state.groupSel = $('g-sel').value; render(); });
-  $('og-save').addEventListener('click', () => {
+  /** 收集按群覆盖表单 → 提交（自动保存与手动保存共用） */
+  const collectOverride = () => {
     const gid = state.groupSel;
-    if (!gid) return;
-    if ($('og-reset').checked) return savePatch({ groups: { [gid]: null } });
+    if (!gid) return undefined;
+    if ($('og-reset').checked) {
+      if (state.draft.groups) {
+        const next = Object.assign({}, state.draft.groups);
+        delete next[gid];
+        state.draft.groups = next;
+      }
+      return savePatch({ groups: { [gid]: null } }, { reload: false });
+    }
     const mod = {};
     const join = {};
     if ($('og-action').value) mod.action = $('og-action').value;
@@ -1269,8 +1431,11 @@ function renderGroups(el) {
     if (Object.keys(mod).length) patch.groups[gid].moderation = mod;
     if (Object.keys(join).length) patch.groups[gid].join = join;
     if (admin()) patch.groups[gid].__replace = true;
-    savePatch(patch);
-  });
+    return savePatch(patch, { reload: false });
+  };
+
+  bindAutoSave(el, collectOverride);
+  $('og-save')?.addEventListener('click', () => { void collectOverride(); });
 
   const setHint = (napcat, total) => {
     const hint = $('mem-hint');
@@ -1279,13 +1444,13 @@ function renderGroups(el) {
     if (!napcat) {
       parts.push('协议端未接入：只能看到 QQ 账号见过的成员');
     } else if (!napcat.enabled) {
-      parts.push('NapCat 成员目录未启用：可在设置里开启完整花名册');
+      parts.push(`${backendName()} 成员目录未启用：可在设置里开启完整花名册`);
     } else if (napcat.lastError) {
-      parts.push(`NapCat 同步异常：${napcat.lastError}`);
+      parts.push(`${backendName()} 同步异常：${napcat.lastError}`);
     } else if (!napcat.connected && !napcat.directoryMembers) {
-      parts.push('NapCat 未连接：请确认协议端已启动');
+      parts.push(`${backendName()} 未连接：请确认协议端已启动`);
     } else {
-      parts.push(`NapCat 已接入 · 花名册 ${napcat.directoryMembers} 人${napcat.lastSyncAt ? ` · 上次同步 ${fmtTime(napcat.lastSyncAt)}` : ''}`);
+      parts.push(`${backendName()} 已接入 · 花名册 ${napcat.directoryMembers} 人${napcat.lastSyncAt ? ` · 上次同步 ${fmtTime(napcat.lastSyncAt)}` : ''}`);
     }
     hint.textContent = parts.join(' · ');
     hint.classList.toggle('warn', !!(napcat?.lastError));
@@ -1303,8 +1468,8 @@ function renderGroups(el) {
     list.innerHTML = rows.map((m) => {
       const uid = String(m.uid || '');
       const qq = String(m.qq || '');
-      const source = m.source === 'official+napcat' ? '官方+NapCat'
-        : m.source === 'napcat' ? 'NapCat 花名册'
+      const source = m.source === 'official+napcat' ? `官方+${backendName()}`
+        : m.source === 'napcat' ? `${backendName()} 花名册`
           : m.pending ? '待审批申请' : '本地台账';
       const tags = [];
       if (m.isBot) tags.push('机器人');
@@ -1635,7 +1800,7 @@ function renderSettings(el) {
         <button id="s-login-refresh" class="btn ghost" type="button">刷新状态</button>
         <span id="s-login-quick" class="row"></span>
       </div>
-      <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可（NapCat / LLOneBot 还支持本机登录过的账号一键快速登录）。换号请先在协议端退出登录。</p>
+      <p class="hint" style="margin-top:8px">登录、换号都在这里完成：二维码由本机协议端生成，手机 QQ 扫码确认即可${backendCaps().quickLogin ? `（${esc(backendName())} 还支持本机登录过的账号一键快速登录）` : ''}。换号请先在协议端退出登录。</p>
       <div class="grid cols-2" style="margin-top:10px" id="s-login-webui-fields">
         <label class="field"><span>协议端 WebUI 地址（留空 = 自动读取协议端 webui.json）</span><input id="s-napcat-webui-url" value="${esc(napcat.webuiUrl || '')}" placeholder="${esc(napcatBackendInfo(napcatBackendId).webui ? `留空自动读取（默认 ${napcatBackendInfo(napcatBackendId).webui}）` : '留空自动读取协议端配置')}" ${disabledAttr(ro)}></label>
         <label class="field"><span>WebUI 令牌（可留空，留空自动读 webui.json）</span><input id="s-napcat-webui-token" type="password" placeholder="${napcat.webuiToken ? '已设置，留空不变' : '自动读取'}" ${disabledAttr(ro)}></label>
@@ -1652,7 +1817,7 @@ function renderSettings(el) {
     </div>
 
     <div class="card">
-      <h3>协议端连接（OneBot / NapCat） <span class="sub">收发消息、群成员花名册、群公告都走这里</span></h3>
+      <h3>协议端连接（OneBot v11 · ${esc(backendName())}） <span class="sub">收发消息、群成员花名册、群公告都走这里</span></h3>
       <p class="hint" id="s-napcat-note" style="line-height:1.8">${esc(napcat.manualMode ? '完全手动模式，协议端类型仅用于展示，不影响连接参数' : napcatBackendInfo(napcat.backend || 'llonebot').note)}</p>
       <p class="hint">本区块修改即时生效：改完不用再点保存。插件会读取协议端配置自动校正端口；点「自动探测」可直接补齐端口与 token；协议端未运行时可按「启动命令」自动拉起。</p>
       <div class="row">
@@ -1678,7 +1843,7 @@ function renderSettings(el) {
         <label class="check"><input id="s-napcat-autostart" type="checkbox" ${napcat.autoStart ? 'checked' : ''} ${disabledAttr(ro)}>协议端没运行就自动启动</label>
         <label class="field" style="max-width:200px"><span>每天最多自动启动次数（0 = 不自动）</span><input id="s-napcat-maxstarts" type="number" min="0" max="20" value="${Number(napcat.maxAutoStarts) || 0}" ${disabledAttr(ro)}></label>
       </div>
-      <label class="field" style="margin-top:8px"><span>启动命令（协议端可执行文件的绝对路径，例如 C:\\LLBot\\llbot.exe；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(startCmdPath)}" placeholder="留空 = 插件自动搜索协议端可执行文件" ${disabledAttr(ro)}></label>
+      <label class="field" style="margin-top:8px"><span>启动命令（协议端可执行文件的绝对路径，例如 ${esc(backendCaps().exe || 'C:\\LLBot\\llbot.exe')}；留空 = 插件不负责启动）</span><input id="s-napcat-cmd" value="${esc(startCmdPath)}" placeholder="留空 = 插件自动搜索协议端可执行文件" ${disabledAttr(ro)}></label>
       <div class="row" style="margin-top:10px">
         <label class="check"><input id="s-napcat-manual" type="checkbox" ${napcat.manualMode ? 'checked' : ''} ${disabledAttr(ro)}>完全手动模式</label>
       </div>
@@ -1690,8 +1855,8 @@ function renderSettings(el) {
         <label class="field"><span>WebSocket 端口</span><input id="s-napcat-ws-port" type="number" min="1" max="65535" value="${esc(wsParts.port)}" placeholder="3001" ${disabledAttr(ro)}></label>
         <label class="field"><span>WebSocket 路径（可留空，也可填 / 或 /ws）</span><input id="s-napcat-ws-path" value="${esc(wsParts.path)}" placeholder="/" ${disabledAttr(ro)}></label>
         <label class="field"><span>启动参数（与上面启动命令拼成一条命令，例如 --port 3001）</span><input id="s-napcat-start-args" value="${esc(napcat.startArgs || '')}" placeholder="--port 3001" ${disabledAttr(ro)}></label>
-        <label class="field"><span>WebUI 主机</span><input id="s-napcat-webui-host" value="${esc(webuiParts.host)}" placeholder="127.0.0.1" ${disabledAttr(ro)}></label>
-        <label class="field"><span>WebUI 端口</span><input id="s-napcat-webui-port" type="number" min="1" max="65535" value="${esc(webuiParts.port)}" placeholder="3080" ${disabledAttr(ro)}></label>
+        <label class="field" ${backendCaps().webui ? '' : 'hidden'}><span>WebUI 主机</span><input id="s-napcat-webui-host" value="${esc(webuiParts.host)}" placeholder="127.0.0.1" ${disabledAttr(ro)}></label>
+        <label class="field" ${backendCaps().webui ? '' : 'hidden'}><span>WebUI 端口</span><input id="s-napcat-webui-port" type="number" min="1" max="65535" value="${esc(webuiParts.port)}" placeholder="3080" ${disabledAttr(ro)}></label>
       </div>
       <p class="hint">上面「主机 + 端口 + 路径」会自动拼成 WebSocket 地址、WebUI 主机端口会自动拼成 WebUI 地址一起保存；启动时使用「启动命令 + 启动参数」，手动启动与自动拉起都带上参数。</p>
       <div class="row" style="margin-top:6px">
@@ -1701,7 +1866,7 @@ function renderSettings(el) {
         <span id="s-napcat-diag-result" class="hint"></span>
       </div>
       <p class="hint" style="line-height:1.8">自动连接为主路径：启动时自动探测并连接；手动连接为兜底，直接按上面填写的地址与 Token 建连，成功后自动重连沿用该地址。</p>
-      <p class="hint" style="line-height:1.8">端口与 token 在协议端自己的配置里（LLOneBot / NapCat 是 <span class="mono">onebot11_&lt;登录QQ&gt;.json</span>，Lagrange 是 <span class="mono">appsettings.json</span>）；没开鉴权时 token 留空。</p>
+      <p class="hint" style="line-height:1.8">端口与 token 在协议端自己的配置里（${esc(backendName())} 是 <span class="mono">${esc(backendCaps().configFile || '协议端配置文件')}</span>）；没开鉴权时 token 留空。</p>
       <label class="field" style="margin-top:8px"><span>手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）</span><textarea id="s-napcat-map" placeholder="0123456789ABCDEF0123456789ABCDEF = 123456789&#10;（群名与协议端一致时会自动匹配，通常不用手填）" ${disabledAttr(ro)}>${esc(lines(Object.entries(napcat.groupMap || {}).map(([gid, qq]) => `${gid} = ${qq}`)))}</textarea></label>
       <div class="row" style="margin-top:8px">
         <button id="s-napcat-detect-btn" class="btn">自动探测</button>
@@ -1899,7 +2064,8 @@ function renderSettings(el) {
     </div>
 
     <div class="row" style="margin-top:14px">
-      <button id="s-save" class="btn primary">保存设置</button>
+      ${admin() ? '' : '<button id="s-save" class="btn primary">保存设置</button>'}
+      ${autoSaveHint()}
     </div>`;
 
   const verifyNotify = async (silent) => {
@@ -1948,7 +2114,7 @@ function renderSettings(el) {
     const opts = list.map((m) => {
       const label = m.uid
         ? `${m.name || '(无昵称)'} · ${m.gid} · ${m.uid}`
-        : `${m.name || '(无昵称)'} · ${m.gid} · QQ ${m.qq}（NapCat）`;
+        : `${m.name || '(无昵称)'} · ${m.gid} · QQ ${m.qq}（${backendName()}）`;
       const value = JSON.stringify({ name: m.name || '', uid: m.uid || '' });
       return `<option value="${esc(value)}">${esc(label)}</option>`;
     }).join('');
@@ -2013,7 +2179,7 @@ function renderSettings(el) {
     if (out) out.textContent = '正在探测本机协议端…';
     const r = await req('/napcat/discover', { method: 'POST', body: {} });
     if (!r.ok) {
-      if (out) out.textContent = r.error?.message || '没有发现可用的 NapCat / LLOneBot';
+      if (out) out.textContent = r.error?.message || `没有发现可用的 ${backendName()}`;
       return toast(r.error?.message || '没有发现可用的协议端', true);
     }
     const d = r.data || {};
@@ -2024,7 +2190,7 @@ function renderSettings(el) {
     if (out) {
       out.textContent = `已发现：${d.nickname || '未知账号'}（${d.selfId || '-'}）· ${d.wsUrl || ''}${d.tokenSet ? '（带 token，已保存）' : ''}，参数已自动填入`;
     }
-    toast('已探测到 NapCat，参数已填入（记得保存）');
+    toast(`已探测到 ${backendName()}，参数已填入`);
   });
 
   $('s-napcat-test')?.addEventListener('click', async () => {
@@ -2037,7 +2203,7 @@ function renderSettings(el) {
     }
     const d = r.data || {};
     if (out) out.textContent = `已连接：${d.nickname || '未知账号'}（${d.selfId || '-'}），协议端可见 ${(d.groups || []).length} 个群`;
-    toast('NapCat 连接正常');
+    toast(`${backendName()} 连接正常`);
   });
 
   /** 协议端体检：直接回答「进程到底起没起、为什么没起」 */
@@ -2264,7 +2430,7 @@ function renderSettings(el) {
     const note = $('s-napcat-note');
     if ($('s-napcat-manual')?.checked) {
       if (note) note.textContent = '完全手动模式，协议端类型仅用于展示，不影响连接参数';
-      void saveNapcatNow();
+      void saveNapcatNow().then(() => render());
       return;
     }
     const url = $('s-napcat-url');
@@ -2289,7 +2455,8 @@ function renderSettings(el) {
     const cmd = $('s-napcat-cmd');
     if (cmd) cmd.value = '';
     if (note) note.textContent = preset.note;
-    void saveNapcatNow();
+    // 选谁就重新加载谁：标题、说明、WebUI / 快速登录等能力按该协议端重绘
+    void saveNapcatNow().then(() => render());
   });
 
   $('cmd-search').addEventListener('click', async () => {
@@ -2299,7 +2466,7 @@ function renderSettings(el) {
       const current = parseLines(ta.value);
       if (current.includes(m.uid)) return toast('已在白名单里', true);
       ta.value = current.concat([m.uid]).join('\n');
-      toast('已加入白名单（记得保存）');
+      toast('已加入白名单');
     }, '加入白名单');
   });
   $('cmd-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('cmd-search').click(); });
@@ -2316,7 +2483,7 @@ function renderSettings(el) {
       const tone = !webui ? (onebotOnline ? 'ok' : 'off') : loggedIn ? 'ok' : (webui.reachable ? 'warn' : 'bad');
       pill.className = `pill ${tone}`;
       pill.textContent = !webui
-        ? (onebotOnline ? '已连接（OneBot）' : 'WebUI 未提供')
+        ? (onebotOnline ? '已连接（OneBot）' : (backendCaps().webui ? 'WebUI 未提供' : '无需 WebUI'))
         : loggedIn ? '已登录'
           : (webui.reachable ? (webui.loginPhase === 'qrcode_scanned' ? '已扫码，待确认' : '未登录') : 'WebUI 不可达');
     }
@@ -2328,24 +2495,26 @@ function renderSettings(el) {
         qrBtn.style.display = '';
         qrBtn.textContent = '扫码登录（获取二维码）';
       }
-      // WebUI 地址/令牌只对 NapCat / LLOneBot 有意义，Lagrange 上显示 6099 只会误导
+      // WebUI 地址/令牌只有支持 WebUI 的协议端才有意义，其余协议端直接隐藏，避免误导
       const wf = $('s-login-webui-fields');
-      if (wf) wf.style.display = 'none';
+      if (wf) wf.style.display = backendCaps().webui ? '' : 'none';
       body.innerHTML = `<div class="hint">${esc(data.hint || '')}</div>`;
       const qb = $('s-login-quick');
       if (qb) qb.innerHTML = '';
       return;
     }
     const wfOn = $('s-login-webui-fields');
-    if (wfOn) wfOn.style.display = '';
+    if (wfOn) wfOn.style.display = backendCaps().webui ? '' : 'none';
     const qrBtn = $('s-login-qr-btn');
     if (qrBtn) qrBtn.style.display = '';
     const rows = [];
-    if (!webui) {
-      rows.push('<div class="hint">未取到协议端 WebUI 信息：只要顶部显示「QQ 账号在线」，消息收发即已正常，扫码/换号请在协议端自己的界面完成。若要在插件内扫码，请到下方「协议端连接 → 完全手动模式」填写 WebUI 主机与端口（LLBot 默认 <span class="mono">127.0.0.1:3080</span>）后点「刷新状态」。</div>');
+    if (!webui && !backendCaps().webui) {
+      rows.push(`<div class="hint">${esc(backendName())} 不提供 WebUI：登录与换号请在协议端自己的窗口完成，本插件只通过 OneBot v11 正向 WebSocket 收发消息。只要顶部显示「QQ 账号在线」，功能即已全部可用。</div>`);
+    } else if (!webui) {
+      rows.push(`<div class="hint">未取到协议端 WebUI 信息：只要顶部显示「QQ 账号在线」，消息收发即已正常，扫码/换号请在协议端自己的界面完成。若要在插件内扫码，请到下方「协议端连接」填写 WebUI 主机与端口（${esc(backendName())} 默认 <span class="mono">${esc(backendCaps().webuiFile ? backendInfo().webui.replace(/^https?:\/\//u, '') : '')}</span>）后点「刷新状态」。</div>`);
     }
     if (webui && !webui.reachable) {
-      rows.push('<div class="hint">WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket（LLOneBot 默认 <span class="mono">ws://127.0.0.1:3001</span>）。WebUI 不通不影响连接：请到下方「协议端连接」点「检查协议端状态」，若显示「连接：已建立」即可正常使用。</div>');
+      rows.push(`<div class="hint">WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket（${esc(backendName())} 默认 <span class="mono">${esc(backendInfo().ws || 'ws://127.0.0.1:3001')}</span>）。WebUI 不通不影响连接：请到下方「协议端连接」点「检查协议端状态」，若显示「连接：已建立」即可正常使用。</div>`);
     }
     if (webui?.reason) rows.push(`<div class="hint">${esc(webui.reason)}</div>`);
     if (webui?.reachable) {
@@ -2433,7 +2602,8 @@ function renderSettings(el) {
   $('s-login-qr-btn')?.addEventListener('click', () => { void showLoginQr($('s-login-qr')?.innerHTML ? true : false); });
   void loadLogin();
 
-  $('s-save').addEventListener('click', async () => {
+  /** 收集设置页表单 → 提交（自动保存与手动保存共用） */
+  const collectSettings = async () => {
     s.autoConnect = $('s-auto').checked;
     s.watchJoinRequests = $('s-watch').checked;
     s.panel.enabled = $('s-panel').checked;
@@ -2443,14 +2613,6 @@ function renderSettings(el) {
     const notifyUid = $('s-notify-uid').value.trim();
     if (!notifyName && notifyUid) {
       return toast('填写 QQ 号时请同时填写昵称', true);
-    }
-    var pendingVerify = false;
-    if (notifyName) {
-      const verified = await verifyNotify(true);
-      if (verified && verified.matched === false && verified.definite) {
-        return toast(verified.reason || '通知对象校验未通过，已阻止保存', true);
-      }
-      pendingVerify = !!(verified && verified.matched === false);
     }
     s.panel.notifyName = notifyName;
     s.panel.notifyOpenid = notifyUid;
@@ -2505,8 +2667,17 @@ function renderSettings(el) {
       if (natKeywords.length >= 15) break;
     }
     s.natural.keywords = natKeywords;
-    await savePatch(sectionPatch(['language', 'autoConnect', 'watchJoinRequests', 'panel', 'commands', 'natural', 'ai', 'napcat']));
-    if (pendingVerify) toast('已保存；通知对象暂未校验（QQ 账号未连接或无台账记录）', false);
+    const patch = sectionPatch(['language', 'autoConnect', 'watchJoinRequests', 'panel', 'commands', 'natural', 'ai', 'napcat']);
+    if (!Object.keys(patch).length) return undefined;
+    return savePatch(patch, { reload: false });
+  };
+
+  // 改完即存：最高管理员不需要再点保存（普通管理员仍需三次确认，保留按钮）
+  bindAutoSave(el, collectSettings);
+  $('s-save')?.addEventListener('click', async () => {
+    const ok = await collectSettings();
+    if (!ok) return;
+    if ($('s-notify-name').value.trim()) void verifyNotify(true);
   });
 
   if (admin()) {
