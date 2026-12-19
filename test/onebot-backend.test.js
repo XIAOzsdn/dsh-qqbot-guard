@@ -187,7 +187,7 @@ test('协议端预设：默认 LLOneBot，Lagrange 排最后，未知 id 回退 
   const ids = Object.keys(BACKENDS);
   assert.equal(ids[0], 'llonebot');
   assert.equal(ids[ids.length - 1], 'lagrange');
-  assert.match(BACKENDS.lagrange.label, /停止 OneBot 版本维护/u);
+  assert.match(BACKENDS.lagrange.label, /停止维护/u);
 });
 
 test('resolveBackendConfig：用户填写优先，留空用预设', () => {
