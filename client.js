@@ -12,6 +12,48 @@ window.__ModuleLoader__.load({
 
     var API = 'api/qqbot-guard/';
 
+    /** 协议端预设：取值与后端 napcat.backend 一致；切换类型时联动地址、清空 WebUI 与启动命令 */
+    var NAPCAT_BACKENDS = {
+      llonebot: {
+        label: 'Lucky Lillia Bot（LLBot·原名 LLOneBot·默认）',
+        ws: 'ws://127.0.0.1:3001',
+        webui: 'http://127.0.0.1:3080',
+        note: 'WebUI 默认 3080；OneBot v11 需在 WebUI 启用「WebSocket 服务端（正向）」，端口与插件地址一致（常见 3001）',
+      },
+      napcat: {
+        label: 'NapCat',
+        ws: 'ws://127.0.0.1:3001',
+        webui: 'http://127.0.0.1:6099',
+        note: 'QQNT 插件/无头版，正向 WS 默认 3001；WebUI 默认 6099',
+      },
+      gocqhttp: {
+        label: 'go-cqhttp',
+        ws: 'ws://127.0.0.1:6700',
+        webui: '',
+        note: '老牌实现，已停止维护；正向 WS 常见 6700',
+      },
+      custom: {
+        label: '自定义',
+        ws: '',
+        webui: '',
+        note: '自行填写实现 OneBot v11 的地址',
+      },
+      lagrange: {
+        label: 'Lagrange.OneBot（V1 OneBot 分支停止维护）',
+        ws: 'ws://127.0.0.1:8081',
+        webui: '',
+        note: '官方 V1 OneBot 分支停止维护（主线迁移至 V2 / Milky，中央 SignServer 终止）；登录须自建或第三方 SignServer，端口以 appsettings.json → Implementations → ForwardWebSocket 为准',
+      },
+    };
+
+    function napcatBackendInfo(id) {
+      return NAPCAT_BACKENDS[id] || NAPCAT_BACKENDS.custom;
+    }
+
+    /** 协议端区块即时保存的防抖句柄（React onChange 逐字触发，避免逐字发请求） */
+    var napcatSaveTimer = null;
+    var NAPCAT_SAVE_DELAY_MS = 600;
+
     var CSS = [
       '.qqg-root{color:var(--dsw-alias-text-primary,#1f2329);font-size:13px;line-height:1.55;background:transparent;padding:4px 2px 20px}',
       '.qqg-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}',
@@ -466,10 +508,13 @@ window.__ModuleLoader__.load({
         setTimeout(function () { setToast(null); }, 3200);
       }
 
-      async function savePatch(patch) {
+      async function savePatch(patch, opts) {
         var r = await api('settings', { patch: patch });
         if (r.ok) {
-          setBoot(function (prev) { return prev ? Object.assign({}, prev, { settings: r.data }) : prev; });
+          // refresh=false：只保存不刷新整页草稿，避免冲掉其它区块未保存的编辑
+          if (!opts || opts.refresh !== false) {
+            setBoot(function (prev) { return prev ? Object.assign({}, prev, { settings: r.data }) : prev; });
+          }
           notify('设置已保存并热生效');
           return true;
         }
@@ -1751,18 +1796,21 @@ window.__ModuleLoader__.load({
           : null,
         err ? h('div', { className: 'qqg-note', style: { color: '#b02020' } }, err) : null,
         h('div', { className: 'qqg-row', style: { marginTop: 10 } },
-          h(Field, { label: '协议端 WebUI 地址', hint: '协议端 WebUI 默认 http://127.0.0.1:6099' },
+          h(Field, { label: '协议端 WebUI 地址', hint: '协议端 WebUI 默认 ' + (napcatBackendInfo((cfg && cfg.backend) || 'llonebot').webui || 'http://127.0.0.1:6099') },
             h(TextInput, {
               value: cfg.webuiUrl || '',
               placeholder: '留空自动读取协议端配置（LLBot default_config.json / NapCat webui.json）',
-              onChange: function (v) { props.set('napcat.webuiUrl', v); },
+              onChange: function (v) { props.setNapcat('napcat.webuiUrl', v); },
             })),
           h(Field, { label: 'WebUI 令牌（可留空）', hint: '留空则按启动命令自动读 webui.json 的 token' },
             h(TextInput, {
               type: 'password',
               value: props.webuiToken || '',
               placeholder: cfg.webuiToken ? '已设置，留空不变' : '自动读取',
-              onChange: props.setWebuiToken,
+              onChange: function (v) {
+                props.setWebuiToken(v);
+                if (String(v || '').trim()) props.saveNapcatSoon(props.draft, { webuiToken: v });
+              },
             }))));
     }
 
@@ -1824,6 +1872,39 @@ window.__ModuleLoader__.load({
           next = setIn(next, 'ai.' + key, values[key]);
         });
         setDraft(next);
+      }
+
+      /** 协议端区块即时保存：只提交 napcat 子树（含刚填的 token），不覆盖其它区块 */
+      async function saveNapcat(nextDraft, tokenOverride) {
+        var sub = Object.assign({}, ((nextDraft || draft || {}).napcat) || {});
+        var opt = tokenOverride || {};
+        var token = opt.token !== undefined ? opt.token : napToken;
+        var webuiTok = opt.webuiToken !== undefined ? opt.webuiToken : webuiToken;
+        if (String(token || '').trim()) sub.token = String(token).trim();
+        if (String(webuiTok || '').trim()) sub.webuiToken = String(webuiTok).trim();
+        var ok = await props.savePatch({ napcat: sub }, { refresh: false });
+        if (ok) {
+          if (String(token || '').trim()) setNapToken('');
+          if (String(webuiTok || '').trim()) setWebuiToken('');
+        }
+        return ok;
+      }
+
+      /** 防抖提交：连续输入只在停手 600ms 后提交一次 */
+      function saveNapcatSoon(nextDraft, tokenOverride) {
+        if (napcatSaveTimer) clearTimeout(napcatSaveTimer);
+        napcatSaveTimer = setTimeout(function () {
+          napcatSaveTimer = null;
+          void saveNapcat(nextDraft, tokenOverride);
+        }, NAPCAT_SAVE_DELAY_MS);
+      }
+
+      /** 改本地草稿并自动提交（协议端相关控件专用，停手 600ms 后保存） */
+      function setNapcat(path, value) {
+        var next = setIn(draft, path, value);
+        setDraft(next);
+        saveNapcatSoon(next);
+        return next;
       }
 
       async function verifyNotify(silent) {
@@ -2062,6 +2143,8 @@ window.__ModuleLoader__.load({
         h(QqLoginCard, {
           draft: draft,
           set: set,
+          setNapcat: setNapcat,
+          saveNapcatSoon: saveNapcatSoon,
           notify: props.notify,
           reload: props.reload,
           webuiToken: webuiToken,
@@ -2109,13 +2192,13 @@ window.__ModuleLoader__.load({
         h('div', { className: 'qqg-card' },
           h('h4', null, '协议端连接（OneBot v11）', h('span', { className: 'qqg-sub' }, '收发消息、群成员花名册、群公告都走这里')),
           h('p', { className: 'qqg-hint' }, '插件以普通 QQ 账号身份工作：消息收发、@、禁言、踢人、全员禁言、真·群公告、入群审批全部通过协议端（NapCat / LLOneBot 的 OneBot v11 WebSocket）完成，不需要 QQ 客户端。'),
-          h('p', { className: 'qqg-hint' }, '默认使用 Lucky Lillia Bot（LLBot，原名 LLOneBot）：WebUI 默认 http://127.0.0.1:3080，OneBot v11 需在 WebUI 启用「WebSocket 服务端（正向）」并把端口设为 ws://127.0.0.1:3001（可与插件地址一致）；NapCat 同为 3001，二选一即可。'),
-          h('p', { className: 'qqg-hint' }, 'Lagrange.OneBot 列于末位：官方 V1 OneBot 分支已停止维护（主线迁移至 V2 / Milky），中央 SignServer 终止服务。该实现仍可运行，但登录须由自建或第三方 SignServer 提供签名，端口以 appsettings.json → Implementations → ForwardWebSocket 为准（ReverseWebSocket / HttpPost 中的端口为对端地址，非 Lagrange 监听端口）。'),
+          h('p', { className: 'qqg-hint', id: 's-napcat-note' }, napcatBackendInfo(napcatCfg.backend || 'llonebot').note),
+          h('p', { className: 'qqg-hint' }, '本区块修改即时生效：改完不用再点下方「保存设置」。'),
           h('div', { className: 'qqg-row' },
-            h(Check, { checked: !!napcatCfg.enabled, label: '启用成员目录', onChange: function (v) { set('napcat.enabled', v); } }),
-            h(Check, { checked: napcatCfg.autoDetect !== false, label: '连不上时自动探测地址', onChange: function (v) { set('napcat.autoDetect', v); } }),
-            h(Check, { checked: napcatCfg.autoSync !== false, label: '打开成员页时自动同步', onChange: function (v) { set('napcat.autoSync', v); } }),
-            h(Check, { checked: napcatCfg.noCache !== false, label: '绕过协议端缓存（no_cache）', onChange: function (v) { set('napcat.noCache', v); } }),
+            h(Check, { checked: !!napcatCfg.enabled, label: '启用成员目录', onChange: function (v) { setNapcat('napcat.enabled', v); } }),
+            h(Check, { checked: napcatCfg.autoDetect !== false, label: '连不上时自动探测地址', onChange: function (v) { setNapcat('napcat.autoDetect', v); } }),
+            h(Check, { checked: napcatCfg.autoSync !== false, label: '打开成员页时自动同步', onChange: function (v) { setNapcat('napcat.autoSync', v); } }),
+            h(Check, { checked: napcatCfg.noCache !== false, label: '绕过协议端缓存（no_cache）', onChange: function (v) { setNapcat('napcat.noCache', v); } }),
             h('span', {
               className: 'qqg-pill',
               'data-t': napcatLive.connected ? 'ok' : (napcatLive.lastError ? 'bad' : 'off'),
@@ -2125,24 +2208,20 @@ window.__ModuleLoader__.load({
               h(Select, {
                 value: napcatCfg.backend || 'llonebot',
                 onChange: function (v) {
-                  var preset = ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700', custom: '' })[v] || '';
-                  var url = (napcatCfg.wsUrlByBackend || {})[v] || preset;
-                  var cmd = (napcatCfg.startCommandByBackend || {})[v] || '';
-                  set('napcat.backend', v);
-                  set('napcat.wsUrl', url);
-                  set('napcat.wsUrlByBackend.' + v, url);
+                  var preset = napcatBackendInfo(v);
+                  var next = setIn(draft, 'napcat.backend', v);
+                  next = setIn(next, 'napcat.wsUrl', preset.ws);
+                  next = setIn(next, 'napcat.wsUrlByBackend.' + v, preset.ws);
                   // WebUI 地址不做预设：清空后由插件实时读取协议端 webui.json
-                  set('napcat.webuiUrl', '');
-                  set('napcat.startCommand', cmd);
-                  set('napcat.startCommandByBackend.' + v, cmd);
+                  next = setIn(next, 'napcat.webuiUrl', '');
+                  next = setIn(next, 'napcat.startCommand', '');
+                  next = setIn(next, 'napcat.startCommandByBackend.' + v, '');
+                  setDraft(next);
+                  saveNapcatSoon(next);
                 },
-                options: [
-                  { value: 'llonebot', label: 'Lucky Lillia Bot（LLBot·原名 LLOneBot·默认）' },
-                  { value: 'napcat', label: 'NapCat' },
-                  { value: 'gocqhttp', label: 'go-cqhttp' },
-                  { value: 'custom', label: '自定义 OneBot v11' },
-                  { value: 'lagrange', label: 'Lagrange.OneBot（V1 OneBot 分支停止维护）' },
-                ],
+                options: Object.keys(NAPCAT_BACKENDS).map(function (id) {
+                  return { value: id, label: NAPCAT_BACKENDS[id].label };
+                }),
               })),
             h(Field, { label: 'WebSocket 地址' },
               h(TextInput, {
@@ -2151,12 +2230,14 @@ window.__ModuleLoader__.load({
                   var mapped = (napcatCfg.wsUrlByBackend || {})[b];
                   if (mapped) return mapped;
                   if (b === 'custom') return napcatCfg.wsUrl || '';
-                  return ({ lagrange: 'ws://127.0.0.1:8081', napcat: 'ws://127.0.0.1:3001', llonebot: 'ws://127.0.0.1:3001', gocqhttp: 'ws://127.0.0.1:6700' })[b] || '';
+                  return napcatBackendInfo(b).ws;
                 })(),
                 placeholder: 'ws://127.0.0.1:3001',
                 onChange: function (v) {
-                  set('napcat.wsUrl', v);
-                  set('napcat.wsUrlByBackend.' + (napcatCfg.backend || 'llonebot'), v);
+                  var next = setIn(draft, 'napcat.wsUrl', v);
+                  next = setIn(next, 'napcat.wsUrlByBackend.' + (napcatCfg.backend || 'llonebot'), v);
+                  setDraft(next);
+                  saveNapcatSoon(next);
                 },
               })),
             h(Field, { label: 'Token（可留空；留空保持不变）' },
@@ -2164,31 +2245,34 @@ window.__ModuleLoader__.load({
                 type: 'password',
                 value: napToken,
                 placeholder: napcatCfg.token ? '已设置，留空不变' : '未设置',
-                onChange: setNapToken,
+                onChange: function (v) {
+                  setNapToken(v);
+                  if (String(v || '').trim()) saveNapcatSoon(draft, { token: v });
+                },
               })),
             h(Field, { label: '缓存时长（分钟，0 = 每次重新拉取）' },
               h(NumberInput, {
                 value: Math.round((Number(napcatCfg.cacheTtlMs) || 0) / 60000),
                 min: 0, max: 1440,
-                onChange: function (v) { set('napcat.cacheTtlMs', Math.max(0, Math.round(Number(v) || 0)) * 60000); },
+                onChange: function (v) { setNapcat('napcat.cacheTtlMs', Math.max(0, Math.round(Number(v) || 0)) * 60000); },
               })),
             h(Field, { label: '调用超时（毫秒）' },
               h(NumberInput, {
                 value: Number(napcatCfg.timeoutMs) || 4000,
                 min: 1000, max: 15000, step: 500,
-                onChange: function (v) { set('napcat.timeoutMs', Number(v) || 4000); },
+                onChange: function (v) { setNapcat('napcat.timeoutMs', Number(v) || 4000); },
               }))),
           h('div', { className: 'qqg-row', style: { marginTop: 10 } },
             h(Check, {
               checked: !!napcatCfg.autoStart,
               label: '协议端没运行就自动启动',
-              onChange: function (v) { set('napcat.autoStart', v); },
+              onChange: function (v) { setNapcat('napcat.autoStart', v); },
             }),
             h(Field, { label: '每天最多自动启动次数（0 = 不自动启动）' },
               h(NumberInput, {
                 value: Number(napcatCfg.maxAutoStarts) || 0,
                 min: 0, max: 20,
-                onChange: function (v) { set('napcat.maxAutoStarts', Math.max(0, Math.round(Number(v) || 0))); },
+                onChange: function (v) { setNapcat('napcat.maxAutoStarts', Math.max(0, Math.round(Number(v) || 0))); },
               }))),
           h(Field, { label: '启动命令（协议端可执行文件的绝对路径；留空 = 插件不负责启动）', wide: true },
             h(TextInput, {
@@ -2199,8 +2283,10 @@ window.__ModuleLoader__.load({
               placeholder: '留空 = 插件自动搜索协议端可执行文件（如 C:\\LLOneBot\\LLOneBot.exe）',
               onChange: function (v) {
                 var b = napcatCfg.backend || 'llonebot';
-                set('napcat.startCommand', v);
-                set('napcat.startCommandByBackend.' + b, v);
+                var next = setIn(draft, 'napcat.startCommand', v);
+                next = setIn(next, 'napcat.startCommandByBackend.' + b, v);
+                setDraft(next);
+                saveNapcatSoon(next);
               },
             })),
           h('div', { className: 'qqg-row' },
@@ -2239,12 +2325,12 @@ window.__ModuleLoader__.load({
               ? h('pre', { className: 'qqg-mono', style: { whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto', marginTop: 6 } }, backendDiag.tail)
               : null)
             : null,
-          h('p', { className: 'qqg-hint' }, '地址模板（正向 WebSocket）：LLOneBot / NapCat 默认 ws://127.0.0.1:3001；go-cqhttp 默认 ws://127.0.0.1:6700；Lagrange.OneBot 常见模板 ws://127.0.0.1:8081，实际端口以 appsettings.json → Implementations → ForwardWebSocket 为准（只有 ForwardWebSocket / Http 是 Lagrange 监听端口；ReverseWebSocket / HttpPost 的端口是对端地址，不能用于连接）。端口与 token 在协议端自己的配置里；没开鉴权时 token 留空。'),
+          h('p', { className: 'qqg-hint' }, '端口与 token 在协议端自己的配置里；没开鉴权时 token 留空。'),
           h(Field, { label: '手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）', wide: true },
             h(TextArea, {
               value: listToLines(Object.keys(napcatCfg.groupMap || {}).map(function (gid) { return gid + ' = ' + napcatCfg.groupMap[gid]; })),
               placeholder: '0123456789ABCDEF0123456789ABCDEF = 123456789\n（群名与协议端一致时会自动匹配，通常不用手填）',
-              onChange: function (v) { set('napcat.groupMap', linesToMap(v)); },
+              onChange: function (v) { setNapcat('napcat.groupMap', linesToMap(v)); },
             })),
           h('div', { className: 'qqg-row', style: { marginTop: 8 } },
             h(Btn, { disabled: !!(napTest && napTest.busy), onClick: function () { void runNapcatDiscover(); } }, napTest && napTest.busy ? '探测中…' : '自动探测'),
