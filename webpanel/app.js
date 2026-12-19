@@ -1606,8 +1606,10 @@ function renderSettings(el) {
       <div class="row" style="margin-top:6px">
         <button id="s-napcat-start" class="btn">立即启动协议端</button>
         <button id="s-napcat-diag" class="btn">检查协议端状态</button>
+        <button id="s-napcat-connect" class="btn">手动连接</button>
         <span id="s-napcat-diag-result" class="hint"></span>
       </div>
+      <p class="hint" style="line-height:1.8">自动连接为主路径：启动时自动探测并连接；手动连接为兜底，直接按上面填写的地址与 Token 建连，成功后自动重连沿用该地址。</p>
       <p class="hint" style="line-height:1.8">端口与 token 在协议端自己的配置里（LLOneBot / NapCat 是 <span class="mono">onebot11_&lt;登录QQ&gt;.json</span>，Lagrange 是 <span class="mono">appsettings.json</span>）；没开鉴权时 token 留空。</p>
       <label class="field" style="margin-top:8px"><span>手动群映射（每行一条：官方群号 = QQ 群号；留空则按群名自动匹配）</span><textarea id="s-napcat-map" placeholder="0123456789ABCDEF0123456789ABCDEF = 123456789&#10;（群名与协议端一致时会自动匹配，通常不用手填）" ${disabledAttr(ro)}>${esc(lines(Object.entries(napcat.groupMap || {}).map(([gid, qq]) => `${gid} = ${qq}`)))}</textarea></label>
       <div class="row" style="margin-top:8px">
@@ -1980,6 +1982,40 @@ function renderSettings(el) {
   }
 
   $('s-napcat-diag')?.addEventListener('click', () => { void showBackendDiag(); });
+
+  /** 手动连接协议端：直接按当前填写的地址与 Token 建连（自动连接仍是主路径） */
+  $('s-napcat-connect')?.addEventListener('click', async () => {
+    const btn = $('s-napcat-connect');
+    const out = $('s-napcat-diag-result');
+    const wsUrl = ($('s-napcat-url')?.value || '').trim();
+    const tokenInput = $('s-napcat-token');
+    const body = { wsUrl };
+    // 留空则不传 token，后端沿用已保存的 token
+    if (tokenInput && tokenInput.value) body.token = tokenInput.value;
+    const label = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '连接中…';
+    }
+    if (out) out.textContent = '正在手动连接…';
+    try {
+      const r = await req('/napcat/connect', { method: 'POST', body });
+      const d = r.data || {};
+      if (!r.ok) {
+        const msg = r.error?.message || '手动连接失败';
+        if (out) out.textContent = msg;
+        return toast(msg, true);
+      }
+      const msg = d.message || `已手动连接 ${d.wsUrl || wsUrl}`;
+      if (out) out.textContent = msg;
+      toast(msg);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = label || '手动连接';
+      }
+    }
+  });
 
   $('s-napcat-start')?.addEventListener('click', async () => {
     const out = $('s-napcat-diag-result');
