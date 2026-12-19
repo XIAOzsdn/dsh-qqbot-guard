@@ -9,6 +9,40 @@ window.__ModuleLoader__.load({
     var h = React.createElement;
     var useState = React.useState;
     var useEffect = React.useEffect;
+    var useRef = React.useRef;
+
+    /** 当前登录角色是否为最高管理员（自动保存只在最高管理员下启用，普通管理员仍需三次确认） */
+    function isAdminRole(boot) {
+      return !!(boot && boot.me && boot.me.role === 'admin');
+    }
+
+    /**
+     * 自动保存：草稿与已保存值不一致时，停手 700ms 后自动提交。
+     * 一致时不提交，避免保存后回写 props 再次触发，形成死循环。
+     */
+    function useAutoSave(draft, baseline, save, enabled) {
+      var timer = useRef(null);
+      useEffect(function () {
+        if (!enabled) return undefined;
+        try {
+          if (JSON.stringify(draft) === JSON.stringify(baseline)) return undefined;
+        } catch {
+          return undefined;
+        }
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(function () {
+          timer.current = null;
+          void save();
+        }, 700);
+        return function () {
+          if (timer.current) {
+            clearTimeout(timer.current);
+            timer.current = null;
+          }
+        };
+      }, [draft]);
+      return undefined;
+    }
 
     var API = 'api/qqbot-guard/';
 
@@ -16,38 +50,63 @@ window.__ModuleLoader__.load({
     var NAPCAT_BACKENDS = {
       llonebot: {
         label: 'Lucky Lillia Bot（LLBot·原名 LLOneBot·默认）',
+        short: 'LLBot',
         ws: 'ws://127.0.0.1:3001',
         webui: 'http://127.0.0.1:3080',
         note: 'WebUI 默认 3080；OneBot v11 需在 WebUI 启用「WebSocket 服务端（正向）」，端口与插件地址一致（常见 3001）',
+        caps: { webui: true, quickLogin: true, configFile: 'onebot11_<登录QQ>.json', exe: 'C:\\LLBot\\llbot.exe' },
       },
       napcat: {
         label: 'NapCat',
+        short: 'NapCat',
         ws: 'ws://127.0.0.1:3001',
         webui: 'http://127.0.0.1:6099',
         note: 'QQNT 插件/无头版，正向 WS 默认 3001；WebUI 默认 6099',
+        caps: { webui: true, quickLogin: true, configFile: 'onebot11_<登录QQ>.json', exe: 'C:\\NapCat\\napcat.bat' },
       },
       gocqhttp: {
         label: 'go-cqhttp',
+        short: 'go-cqhttp',
         ws: 'ws://127.0.0.1:6700',
         webui: '',
         note: '老牌实现，已停止维护；正向 WS 常见 6700',
+        caps: { webui: false, quickLogin: false, configFile: 'config.yml', exe: 'C:\\go-cqhttp\\go-cqhttp.exe' },
       },
       custom: {
         label: '自定义',
+        short: '协议端',
         ws: '',
         webui: '',
         note: '自行填写实现 OneBot v11 的地址',
+        caps: { webui: false, quickLogin: false, configFile: '协议端自己的配置', exe: '' },
       },
       lagrange: {
         label: 'Lagrange.OneBot（V1 OneBot 分支停止维护）',
+        short: 'Lagrange',
         ws: 'ws://127.0.0.1:8081',
         webui: '',
         note: '官方 V1 OneBot 分支停止维护（主线迁移至 V2 / Milky，中央 SignServer 终止）；登录须自建或第三方 SignServer，端口以 appsettings.json → Implementations → ForwardWebSocket 为准',
+        caps: { webui: false, quickLogin: false, configFile: 'appsettings.json', exe: 'C:\\Lagrange\\Lagrange.OneBot.exe' },
       },
     };
 
     function napcatBackendInfo(id) {
       return NAPCAT_BACKENDS[id] || NAPCAT_BACKENDS.custom;
+    }
+
+    /** 当前所选协议端的预设（按设置里的 napcat.backend 渲染文案，不写死 NapCat） */
+    function backendInfoOf(settings) {
+      return napcatBackendInfo((settings && settings.napcat && settings.napcat.backend) || 'llonebot');
+    }
+
+    /** 当前所选协议端显示名 */
+    function backendNameOf(settings) {
+      return backendInfoOf(settings).short || '协议端';
+    }
+
+    /** 当前所选协议端能力 */
+    function backendCapsOf(settings) {
+      return backendInfoOf(settings).caps || NAPCAT_BACKENDS.custom.caps;
     }
 
     /** 从 ws:// / http:// 地址里拆出主机、端口、路径（完全手动模式据此回填） */
@@ -231,13 +290,14 @@ window.__ModuleLoader__.load({
       return d.toLocaleString('zh-CN', { hour12: false });
     }
 
-    function napcatNote(napcat, total) {
+    function napcatNote(napcat, total, name) {
+      var who = name || '协议端';
       var parts = ['共 ' + (Number(total) || 0) + ' 人'];
       if (!napcat) parts.push('协议端未接入：只能看到 QQ 账号见过的成员');
-      else if (!napcat.enabled) parts.push('NapCat 成员目录未启用：可在设置里开启完整花名册');
-      else if (napcat.lastError) parts.push('NapCat 同步异常：' + napcat.lastError);
-      else if (!napcat.connected && !napcat.directoryMembers) parts.push('NapCat 未连接：请确认协议端已启动');
-      else parts.push('NapCat 已接入 · 花名册 ' + (Number(napcat.directoryMembers) || 0) + ' 人' + (napcat.lastSyncAt ? ' · 上次同步 ' + fmtTime(napcat.lastSyncAt) : ''));
+      else if (!napcat.enabled) parts.push(who + ' 成员目录未启用：可在设置里开启完整花名册');
+      else if (napcat.lastError) parts.push(who + ' 同步异常：' + napcat.lastError);
+      else if (!napcat.connected && !napcat.directoryMembers) parts.push(who + ' 未连接：请确认协议端已启动');
+      else parts.push(who + ' 已接入 · 花名册 ' + (Number(napcat.directoryMembers) || 0) + ' 人' + (napcat.lastSyncAt ? ' · 上次同步 ' + fmtTime(napcat.lastSyncAt) : ''));
       return parts.join(' · ');
     }
 
@@ -573,7 +633,7 @@ window.__ModuleLoader__.load({
           if (!opts || opts.refresh !== false) {
             setBoot(function (prev) { return prev ? Object.assign({}, prev, { settings: r.data }) : prev; });
           }
-          notify('设置已保存并热生效');
+          if (!opts || opts.silent !== true) notify('设置已保存并热生效');
           return true;
         }
         notify((r.error && r.error.message) || '保存失败', true);
@@ -666,7 +726,7 @@ window.__ModuleLoader__.load({
             h('dl', { className: 'qqg-kv' },
               h('dt', null, '插件版本'), h('dd', null, 'v' + (boot.version || '')),
               h('dt', null, 'WebUI 版本'), h('dd', null, 'v' + (d.webuiVersion || boot.version || '')),
-              h('dt', null, 'NapCat 版本'), h('dd', null, d.napcatVersion || '未接入'),
+              h('dt', null, backendNameOf(boot.settings) + ' 版本'), h('dd', null, d.napcatVersion || '未接入'),
               h('dt', null, '系统版本'), h('dd', null, d.systemVersion || '-')),
             h('div', { className: 'qqg-hint', style: { marginTop: 8 } }, '以普通 QQ 账号（协议端登录）工作，不需要 QQ 客户端常驻。')),
           h('div', { className: 'qqg-device-metrics' },
@@ -737,11 +797,13 @@ window.__ModuleLoader__.load({
       useEffect(function () { setDraft(props.boot.settings.moderation); }, [props.boot.settings]);
 
       function set(path, value) { setDraft(setIn(draft, path, value)); }
-      async function doSave() {
+      async function doSave(auto) {
         setSaving(true);
-        await props.savePatch({ moderation: draft });
+        await props.savePatch({ moderation: draft }, auto ? { silent: true } : undefined);
         setSaving(false);
       }
+      // 改完即存：最高管理员不需要再点保存
+      useAutoSave(draft, props.boot.settings.moderation, function () { return doSave(true); }, isAdminRole(props.boot) && !saving);
       var trusted = draft.trustedUsers || [];
 
       return h('div', null,
@@ -814,7 +876,9 @@ window.__ModuleLoader__.load({
             set('trustedUsers', trusted.concat([{ uid: item.uid, name: item.name, note: '' }]));
           } })),
         h('div', { style: { textAlign: 'right' } },
-          h(Btn, { variant: 'primary', disabled: saving, onClick: doSave }, saving ? '保存中…' : '保存违规防护设置')));
+          isAdminRole(props.boot)
+            ? h('span', { className: 'qqg-hint' }, '改动自动保存并立即生效')
+            : h(Btn, { variant: 'primary', disabled: saving, onClick: doSave }, saving ? '保存中…' : '保存违规防护设置')));
     }
 
     function MemberSearch(props) {
@@ -926,17 +990,21 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function doSave() {
+      async function doSave(auto) {
         setSaving(true);
-        await props.savePatch({ join: draft });
+        await props.savePatch({ join: draft }, auto ? { silent: true } : undefined);
         setSaving(false);
       }
 
-      async function saveGuest() {
+      async function saveGuest(auto) {
         setSaving(true);
-        await props.savePatch({ guest: guestDraft });
+        await props.savePatch({ guest: guestDraft }, auto ? { silent: true } : undefined);
         setSaving(false);
       }
+
+      // 改完即存：最高管理员不需要再点保存
+      useAutoSave(draft, props.boot.settings.join, function () { return doSave(true); }, isAdminRole(props.boot) && !saving);
+      useAutoSave(guestDraft, props.boot.settings.guest, function () { return saveGuest(true); }, isAdminRole(props.boot) && !saving);
 
       return h('div', null,
         h('div', { className: 'qqg-card' },
@@ -1045,9 +1113,13 @@ window.__ModuleLoader__.load({
             h(TextArea, { value: listToLines(guestDraft.guardKeywords), onChange: function (v) { setGuest('guardKeywords', linesToList(v)); } })),
           h('div', { className: 'qqg-sub' }, '管理操作、索要系统提示、扮演套设定等请求一律拒绝并警告一次；再次越权禁言 5 分钟。感情牌夹带恶意指令直接禁言 1 小时；信任成员触发时只警告并通告所有群。越权判断全在本地完成，不消耗模型。'),
           h('div', { style: { textAlign: 'right' } },
-            h(Btn, { variant: 'primary', disabled: saving, onClick: saveGuest }, saving ? '保存中…' : '保存普通用户通道'))),
+            isAdminRole(props.boot)
+              ? h('span', { className: 'qqg-hint' }, '改动自动保存并立即生效')
+              : h(Btn, { variant: 'primary', disabled: saving, onClick: saveGuest }, saving ? '保存中…' : '保存普通用户通道'))),
         h('div', { style: { textAlign: 'right' } },
-          h(Btn, { variant: 'primary', disabled: saving, onClick: doSave }, saving ? '保存中…' : '保存入群设置')));
+          isAdminRole(props.boot)
+            ? h('span', { className: 'qqg-hint' }, '改动自动保存并立即生效')
+            : h(Btn, { variant: 'primary', disabled: saving, onClick: doSave }, saving ? '保存中…' : '保存入群设置')));
     }
 
     function AnnouncementsTab(props) {
@@ -1222,13 +1294,13 @@ window.__ModuleLoader__.load({
         setBusy('whole'); setErr('');
         var r = await api('whole-ban', { gid: gid, enable: enable });
         setBusy('');
-        if (!r || !r.ok) { setErr((r && r.error && r.error.message) || '执行失败（需要 NapCat）'); return; }
+        if (!r || !r.ok) { setErr((r && r.error && r.error.message) || '执行失败（需要协议端成员目录）'); return; }
         props.notify && props.notify(enable ? '已开启全员禁言' : '已解除全员禁言');
       }
       useEffect(function () { void load(); }, [gid]);
 
       return h('div', { className: 'qqg-card' },
-        h('h4', null, '全体禁言与定时任务', h('span', { className: 'qqg-sub' }, 'NapCat 可用时走群级禁言；否则按台账逐个禁言')),
+        h('h4', null, '全体禁言与定时任务', h('span', { className: 'qqg-sub' }, '协议端支持时走群级禁言；否则按台账逐个禁言')),
         h('div', { className: 'qqg-row' },
           h(Btn, { variant: 'danger', disabled: !!busy || !gid, onClick: function () { void whole(true); } }, '立即全员禁言'),
           h(Btn, { disabled: !!busy || !gid, onClick: function () { void whole(false); } }, '解除全员禁言')),
@@ -1443,14 +1515,14 @@ window.__ModuleLoader__.load({
             h(Field, { label: '搜索（昵称 / QQ 号）' }, h(TextInput, { value: q, onChange: setQ })),
             h(Btn, { disabled: busy === 'search', onClick: search }, busy === 'search' ? '查询中…' : '查询'),
             h(Btn, { variant: 'primary', disabled: busy === 'sync', onClick: syncDirectory }, busy === 'sync' ? '同步中…' : '同步花名册')),
-          h('div', { className: 'qqg-note' }, napcatNote(napcat, total)),
+          h('div', { className: 'qqg-note' }, napcatNote(napcat, total, backendNameOf(props.boot.settings))),
           members.length
             ? h('div', { className: 'qqg-table-wrap' }, h('table', { className: 'qqg-table' },
               h('thead', null, h('tr', null, h('th', null, '昵称'), h('th', null, 'QQ'), h('th', null, 'QQ 号'), h('th', null, '来源 / 活跃'), h('th', null, '操作'))),
               h('tbody', null, members.map(function (m) {
                 var key = m.gid + '|' + (m.uid || ('qq:' + m.qq));
-                var source = m.source === 'official+napcat' ? '官方 + NapCat'
-                  : m.source === 'napcat' ? 'NapCat 花名册'
+                var source = m.source === 'official+napcat' ? '官方 + ' + backendNameOf(props.boot.settings)
+                  : m.source === 'napcat' ? backendNameOf(props.boot.settings) + ' 花名册'
                     : m.pending ? '待审批申请' : '本地台账';
                 var tags = [];
                 if (m.isBot) tags.push('机器人');
@@ -1806,7 +1878,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'qqg-pill', 'data-t': tone }, toneText)),
         info && webui && webui.reason ? h('div', { className: 'qqg-note' }, webui.reason) : null,
         info && !webui ? h('div', { className: 'qqg-note' }, '正在读取协议端登录状态…') : null,
-        info && webui && !webui.reachable ? h('div', { className: 'qqg-note' }, 'WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket（LLOneBot 默认 ws://127.0.0.1:3001）。WebUI 不通不影响连接：请在下方「协议端连接 → 检查协议端状态」确认「连接：已建立」。') : null,
+        info && webui && !webui.reachable ? h('div', { className: 'qqg-note' }, 'WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket（' + backendNameOf(props.boot.settings) + ' 默认 ' + (backendInfoOf(props.boot.settings).ws || 'ws://127.0.0.1:3001') + '）。WebUI 不通不影响连接：请在下方「协议端连接 → 检查协议端状态」确认「连接：已建立」。') : null,
         info && webui && webui.reachable ? h('div', { className: 'qqg-row', style: { gap: 18 } },
           h('div', null,
             h('div', { className: 'qqg-sub' }, '当前账号'),
@@ -1857,7 +1929,7 @@ window.__ModuleLoader__.load({
           h(Field, { label: '协议端 WebUI 地址', hint: '协议端 WebUI 默认 ' + (napcatBackendInfo((cfg && cfg.backend) || 'llonebot').webui || 'http://127.0.0.1:6099') },
             h(TextInput, {
               value: cfg.webuiUrl || '',
-              placeholder: '留空自动读取协议端配置（LLBot default_config.json / NapCat webui.json）',
+              placeholder: '留空自动读取协议端配置（' + backendInfoOf(props.boot.settings).caps.configFile + '）',
               onChange: function (v) { props.setNapcat('napcat.webuiUrl', v); },
             })),
           h(Field, { label: 'WebUI 令牌（可留空）', hint: '留空则按启动命令自动读 webui.json 的 token' },
@@ -2034,6 +2106,40 @@ window.__ModuleLoader__.load({
         return r.data;
       }
 
+      /** 组装设置页补丁（手动保存与自动保存共用） */
+      function buildPatch() {
+        var patch = {
+          language: draft.language || 'zh-CN',
+          autoConnect: draft.autoConnect,
+          watchJoinRequests: draft.watchJoinRequests,
+          panel: draft.panel,
+          commands: draft.commands,
+          natural: draft.natural,
+          ai: draft.ai,
+        };
+        if (aiKey.trim()) patch.ai = Object.assign({}, draft.ai, { apiKey: aiKey.trim() });
+        if (draft.napcat) {
+          patch.napcat = Object.assign({}, draft.napcat);
+          if (napToken.trim()) patch.napcat.token = napToken.trim();
+          if (webuiToken.trim()) patch.napcat.webuiToken = webuiToken.trim();
+        }
+        return patch;
+      }
+
+      /** 自动保存：不弹三次确认、不打断输入，只提交差异 */
+      async function saveAuto() {
+        setSaving(true);
+        var okSaved = await props.savePatch(buildPatch(), { silent: true });
+        setSaving(false);
+        if (okSaved) {
+          setAiKey('');
+          setNapToken('');
+          setWebuiToken('');
+        }
+      }
+
+      useAutoSave(draft, boot.settings || {}, saveAuto, isAdminRole(boot) && !saving);
+
       async function save() {
         var name = String(draft.panel.notifyName || '').trim();
         var uid = String(draft.panel.notifyOpenid || '').trim();
@@ -2133,7 +2239,7 @@ window.__ModuleLoader__.load({
         setNapTest({ busy: true, text: '正在探测本机协议端…' });
         var r = await api('napcat/discover', {});
         if (!r.ok) {
-          setNapTest({ text: (r.error && r.error.message) || '没有发现可用的 NapCat / LLOneBot', bad: true });
+          setNapTest({ text: (r.error && r.error.message) || ('没有发现可用的 ' + backendNameOf(props.boot.settings)), bad: true });
           return;
         }
         var d = r.data || {};
@@ -2347,7 +2453,7 @@ window.__ModuleLoader__.load({
           h('p', { className: 'qqg-hint' }, '通知对象 @ 的是真实 QQ 号（协议端登录的群管理权限）。只填昵称时按昵称唯一匹配：群内该昵称唯一就 @ 他；有同名成员则需要补 QQ 号或从上面列表选人。@ 仅在普通管理员修改账号级设置时生效。')),
         h('div', { className: 'qqg-card' },
           h('h4', null, '协议端连接（OneBot v11）', h('span', { className: 'qqg-sub' }, '收发消息、群成员花名册、群公告都走这里')),
-          h('p', { className: 'qqg-hint' }, '插件以普通 QQ 账号身份工作：消息收发、@、禁言、踢人、全员禁言、真·群公告、入群审批全部通过协议端（NapCat / LLOneBot 的 OneBot v11 WebSocket）完成，不需要 QQ 客户端。'),
+          h('p', { className: 'qqg-hint' }, '插件以普通 QQ 账号身份工作：消息收发、@、禁言、踢人、全员禁言、真·群公告、入群审批全部通过协议端（OneBot v11 正向 WebSocket）完成，不需要 QQ 客户端。'),
           h('p', { className: 'qqg-hint', id: 's-napcat-note' }, napcatCfg.manualMode
             ? '完全手动模式，协议端类型仅用于展示，不影响连接参数'
             : napcatBackendInfo(napcatCfg.backend || 'llonebot').note),
@@ -2440,10 +2546,10 @@ window.__ModuleLoader__.load({
                 min: 0, max: 20,
                 onChange: function (v) { setNapcat('napcat.maxAutoStarts', Math.max(0, Math.round(Number(v) || 0))); },
               }))),
-          h(Field, { label: '启动命令（协议端可执行文件的绝对路径，例如 C:\\LLBot\\llbot.exe；留空 = 插件不负责启动）', wide: true },
+          h(Field, { label: '启动命令（协议端可执行文件的绝对路径，例如 ' + (backendCapsOf(boot.settings).exe || 'C:\\LLBot\\llbot.exe') + '；留空 = 插件不负责启动）', wide: true },
             h(TextInput, {
               value: startCmdPath,
-              placeholder: '留空 = 插件自动搜索协议端可执行文件（如 C:\\LLOneBot\\LLOneBot.exe）',
+              placeholder: '留空 = 插件自动搜索协议端可执行文件（如 ' + (backendCapsOf(boot.settings).exe || '协议端可执行文件') + '）',
               onChange: function (v) { setNapcat('napcat.startCommand', v); },
             })),
           h('div', { className: 'qqg-row', style: { marginTop: 10 } },
@@ -2882,7 +2988,9 @@ window.__ModuleLoader__.load({
           h('div', { className: 'qqg-mono' }, '数据目录：' + (boot.dataDir || '')),
           h('div', { className: 'qqg-mono' }, '版本：' + (boot.version || '') + ' · 无 AI 依赖')),
         h('div', { style: { textAlign: 'right' } },
-          h(Btn, { variant: 'primary', disabled: saving, onClick: save }, saving ? '保存中…' : '保存设置')));
+          isAdminRole(boot)
+            ? h('span', { className: 'qqg-hint' }, '改动自动保存并立即生效')
+            : h(Btn, { variant: 'primary', disabled: saving, onClick: save }, saving ? '保存中…' : '保存设置')));
     }
 
     function apply(ctx) {
