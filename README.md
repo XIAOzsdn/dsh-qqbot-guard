@@ -602,6 +602,41 @@ AI 安装完成后，你需要手动完成两件事：
 
 ---
 
+### AI 一键填写手动连接参数（可选，v1.7.16 新增）
+
+不需要改任何代码。协议端参数全部可手填，把下面这段提示词发给 Trae / dsh 里的 AI 助手，它会读取本机真实配置，直接把「完全手动模式」的字段填好并完成连接。
+
+```text
+为 dsh-qqbot-guard 完成「完全手动模式」连接配置。只读本机文件与进程，不联网上传任何数据，不修改协议端自身配置。
+
+1. 识别协议端：列出本机已运行的协议端进程，确认可执行文件绝对路径。
+   - LLBot（Lucky Lillia Bot，原名 LLOneBot）：进程 llbot / LLBot / LuckyLilliaBot，程序 llbot.exe
+   - NapCat：进程 napcat / NapCatWinBootMain；go-cqhttp：进程 gocqhttp
+   - 找不到进程就按安装目录扫描，输出命中路径；仍未命中则直接问我协议端安装目录。
+
+2. 读取正向 WebSocket 参数（必须与协议端当前配置一致）：
+   - LLBot / LLOneBot：读 data/config/onebot11*.json，取 enableWs 与 wsPort（或 network.websocketServers[].port）与 token
+   - NapCat：读 config/onebot11_<QQ号>.json，取 network.websocketServers[] 中 enable 的 port 与 token
+   - 若配置里没有启用的正向 WS，先告诉我该开哪个开关，不要自己改协议端配置。
+
+3. 读取 WebUI 参数：
+   - LLBot：读 bin/llbot/default_config.json 的 webui.host / webui.port，密码读 data/webui_token.txt
+   - NapCat：读 napcat/config/webui.json 的 port 与 token
+
+4. 输出一张对照表（字段 / 值 / 来源文件），字段固定为：
+   WebSocket 主机、WebSocket 端口、WebSocket 路径、Token、协议端可执行文件路径、启动参数、WebUI 主机、WebUI 端口。
+   端口与 Token 必须来自第 2、3 步读到的真实值，不要写默认值凑数。
+
+5. 填面板：打开「设置 → 协议端连接」，勾选「完全手动模式」，按第 4 步逐项填好（路径填纯可执行文件路径，参数单独填在启动参数），保存后点「手动连接」。
+   若面板不可操作，就把第 4 步的字段名与值按 settings 的 napcat 字段格式输出给我，由我自己粘贴。
+
+6. 结果判定：手动连接返回成功即完成；返回「端口不可连」说明协议端未启用正向 WS 或端口不符，回到第 2 步核对并给出具体要改的项。
+```
+
+> 该提示词只做三件事：**找到协议端**、**读出它真实的端口与 Token**、**把值填进完全手动模式**。失败时它会明确指出是哪一项不符，不会再让你去猜端口。
+
+---
+
 ### 手动安装方式
 
 #### Windows（PowerShell）
