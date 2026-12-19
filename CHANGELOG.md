@@ -1,28 +1,24 @@
 # 更新记录
 
-> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.15**。
+> **版本号重排说明**：为保证版本号连续递增，全部历史版本已从 v1.0.0 起按发布时间重新连续编号（原 2.x 系列并入 1.x 连续序列），最新版本为 **v1.7.16**。
 
-## v1.7.15
+## v1.7.16
 
-### 修复：WebUI 地址写死预设、跨协议端沿用旧配置导致「协议端不可达」
+### 新增：手动连接（自动为主，手动为辅）
 
-**现象**：协议端已登录成功，面板仍显示「协议端不可达」，实际是插件按写死的 WebUI 端口（6099）探测，与当前协议端不一致。
+- 协议端卡片新增「手动连接」按钮：直接按面板填写的 WebSocket 地址与 Token 建连，跳过自动探测、自动纠正与自动拉起
+- 连接前先做 TCP 可达性判断，失败立即给出具体原因（地址为空 / 格式无效 / 端口不可连），成功提示「已手动连接 ws://…」
+- 手动连接成功后锁定该地址（`manualLock`），后续自动重连沿用，不会被自动探测改写
+- 接口：`POST /napcat/connect`（仅最高管理员），body `{ wsUrl, token }`
+- 两套面板均提供按钮与说明：「自动连接为主路径；手动连接为兜底」
 
-**修复**：
+### 改进：协议端设置实时联动与即时保存
 
-- **取消 WebUI 地址预设**：`napcat.webuiUrl` 默认留空，由插件实时读取协议端自己的 `webui.json`（端口 + 令牌），只有用户显式填写才覆盖
-- 实时发现范围扩大：启动命令目录及其上 5 级、常见安装目录（`%LOCALAPPDATA%\Programs\LLOneBot`、`%LOCALAPPDATA%\Programs\NapCat`、`~/LLOneBot`、`~/napcat`、`~/NapCat`、`C:\LLOneBot` 等），并覆盖 `napcat/config/webui.json`、`config/webui.json`、`data/config/webui.json`、`plugins/LLOneBot/data/config/webui.json` 及同目录 `webui*.json`
-- 面板切换协议端时清空 WebUI 地址（交给实时发现），WebSocket 地址与启动命令仍按协议端联动
-- 登录卡片状态由「协议端不可达」改为「WebUI 不可达」，并说明 WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket，WebUI 不通不影响连接
-- 连接前新增跨协议端兜底：所选协议端未监听时，探测本机其它协议端常见正向端口（3001 / 6700 / 8081），命中则自动纠正协议端类型与地址并写回设置（审计 `config`）
-
-### 新增：协议端启动命令自动搜索
-
-- 新增 `searchBackendCommand(backendId)`：按协议端类型搜索本机可执行文件，先精确命中常见安装位置（`%LOCALAPPDATA%\Programs\LLOneBot`、`%LOCALAPPDATA%\Programs\NapCat`、`~/LLOneBot`、`~/napcat`、`C:\LLOneBot`、`C:\napcat`、`C:\Lagrange`、`D:\` 等），未命中再做 2 层浅扫描并跳过系统与缓存目录
-- 各协议端识别文件名：LLOneBot `LLOneBot.exe / .bat`；NapCat `napcat.bat / NapCatWinBootMain.exe / napcat.exe / launcher.bat`；Lagrange `Lagrange.OneBot.exe`；go-cqhttp `gocqhttp.exe / go-cqhttp.exe`
-- 新增 `detectStartCommand(cfg)`：优先取运行中协议端进程的真实路径，其次目录扫描
-- 「检查协议端状态」返回 `detectedCommand`，面板自动填入启动命令；「立即启动协议端」时命令为空会先搜索、命中即写回设置再启动
-- 启动命令输入框占位文案改为「留空 = 插件自动搜索协议端可执行文件」
+- 切换「协议端类型」时，WebSocket 地址、WebUI 地址（清空交给实时发现）、启动命令、说明文字全部按该协议端实时联动，不再所有协议端显示同一段静态说明
+- 协议端相关设置改为**改完即时保存**：协议端类型、WebSocket 地址、Token、WebUI 地址与令牌、启动命令、自动启动、每天最多启动次数、缓存时长、超时、自动探测 / 自动同步 / no_cache、手动群映射
+- 独立控制台（`webpanel/app.js`）：控件 `change` → 只对变化的 `napcat` 字段做最小 patch 提交，提示「已保存」，且不整页重渲染
+- dsh 设置页（`client.js`）：改动写入草稿后 600ms 防抖提交，提示「设置已保存并热生效」
+- 违规防护、入群审批、AI 等关键设置仍保留手动保存
 
 ### 修正：协议端名称与配置路径对齐 Lucky Lillia Bot（LLBot）
 
@@ -33,25 +29,28 @@
 - 新增 `readOneBot11Config()`：读取协议端自己的 OneBot v11 配置（`data/config/onebot11*.json`、`config/onebot11*.json`，兼容 `wsPort + token` 与 `network.websocketServers[]` 两种结构），连接时优先使用配置里的实际端口与 token，不再依赖 3001 假设
 - 「检查协议端状态」新增提示：LLBot 的 OneBot v11 需在 WebUI（默认 `http://127.0.0.1:3080`）启用「WebSocket 服务端（正向）」，端口需与插件地址一致
 
-### 改进：协议端设置实时联动与即时保存
+### 验证
 
-- 切换「协议端类型」时，WebSocket 地址、WebUI 地址（清空交给实时发现）、启动命令、说明文字全部按该协议端实时联动，不再所有协议端显示同一段静态说明
-- 协议端相关设置改为**改完即时保存**：协议端类型、WebSocket 地址、Token、WebUI 地址与令牌、启动命令、自动启动、每天最多启动次数、缓存时长、超时、自动探测 / 自动同步 / no_cache、手动群映射
-- 独立控制台（`webpanel/app.js`）：控件 `change` → 只对变化的 `napcat` 字段做最小 patch 提交，成功后提示「已保存」，且不整页重渲染，避免冲掉其它未保存编辑
-- dsh 设置页（`client.js`）：改动写入草稿后 600ms 防抖提交 `napcat` 子树，成功后提示「设置已保存并热生效」
-- 违规防护、入群审批、AI 等关键设置仍保留手动保存
+- `npm run validate` 10/10 PASS；`npm test` 308/308 pass
 
-### 新增：手动连接（自动为主，手动为辅）
+## v1.7.15
 
-- 协议端卡片新增「手动连接」按钮：直接按面板填写的 WebSocket 地址与 Token 建连，跳过自动探测、自动纠正与自动拉起
-- 连接前先做 TCP 可达性判断，失败立即给出具体原因（地址为空 / 格式无效 / 端口不可连），成功则提示「已手动连接 ws://…」
-- 手动连接成功后锁定该地址（`manualLock`），后续自动重连沿用，不会被自动探测改写；地址与协议端恢复后仍可回到自动路径
-- 接口：`POST /napcat/connect`（仅最高管理员），body `{ wsUrl, token }`
-- 两套面板均提供该按钮与说明：「自动连接为主路径：启动时自动探测并连接；手动连接为兜底」
+### 修复：WebUI 地址写死预设、跨协议端沿用旧配置导致「协议端不可达」
+
+- **取消 WebUI 地址预设**：`napcat.webuiUrl` 默认留空，由插件实时读取协议端自己的 `webui.json`（端口 + 令牌），只有用户显式填写才覆盖
+- 实时发现范围扩大：启动命令目录及其上 5 级、常见安装目录（`%LOCALAPPDATA%\Programs\LLOneBot`、`%LOCALAPPDATA%\Programs\NapCat`、`~/LLOneBot`、`~/napcat`、`~/NapCat`、`C:\LLOneBot` 等），并覆盖 `napcat/config/webui.json`、`config/webui.json`、`data/config/webui.json`、`plugins/LLOneBot/data/config/webui.json` 及同目录 `webui*.json`
+- 登录卡片状态由「协议端不可达」改为「WebUI 不可达」，并说明 WebUI 仅用于扫码 / 快速登录，消息收发走 OneBot WebSocket
+- 连接前新增跨协议端兜底：所选协议端未监听时，探测本机其它协议端常见正向端口（3001 / 6700 / 8081），命中则自动纠正协议端类型与地址并写回设置
+
+### 新增：协议端启动命令自动搜索
+
+- 新增 `searchBackendCommand(backendId)`：先精确命中常见安装位置，未命中再做 2 层浅扫描并跳过系统与缓存目录
+- 新增 `detectStartCommand(cfg)`：优先取运行中协议端进程的真实路径，其次目录扫描
+- 「检查协议端状态」返回 `detectedCommand` 自动填入；「立即启动协议端」时命令为空会先搜索、命中即写回设置再启动
 
 ### 验证
 
-- `npm run validate` 10/10 PASS；`npm test` 308/308 pass（新增：WebUI 地址不预设、地址保留、`readOneBot11Config` 两种结构、`searchBackendCommand` 边界）
+- `npm run validate` 10/10 PASS；`npm test` 307/307 pass
 
 ## v1.7.14
 
