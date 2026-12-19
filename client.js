@@ -1929,7 +1929,17 @@ window.__ModuleLoader__.load({
       // 协议端体检 + 手动启动：解决「面板说没二维码 / 任务管理器里看不到协议端进程」
       async function loadBackendDiag() {
         var r = await api('napcat/backend?probe=1');
-        if (r && r.ok) setBackendDiag(r.data || null);
+        if (r && r.ok) {
+          var diag = r.data || null;
+          setBackendDiag(diag);
+          // 启动命令为空时，用插件自动搜索到的可执行文件填入
+          if (diag && diag.detectedCommand && !diag.startCommand) {
+            var b = napcatCfg.backend || 'llonebot';
+            set('napcat.startCommand', diag.detectedCommand);
+            set('napcat.startCommandByBackend.' + b, diag.detectedCommand);
+            setNapTest({ text: '已自动识别启动命令：' + diag.detectedCommand });
+          }
+        }
         return r;
       }
 
@@ -2186,7 +2196,7 @@ window.__ModuleLoader__.load({
                 var b = napcatCfg.backend || 'llonebot';
                 return (napcatCfg.startCommandByBackend || {})[b] || napcatCfg.startCommand || '';
               })(),
-              placeholder: 'C:\\LLOneBot\\LLOneBot.exe',
+              placeholder: '留空 = 插件自动搜索协议端可执行文件（如 C:\\LLOneBot\\LLOneBot.exe）',
               onChange: function (v) {
                 var b = napcatCfg.backend || 'llonebot';
                 set('napcat.startCommand', v);
