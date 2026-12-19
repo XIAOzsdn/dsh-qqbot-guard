@@ -364,6 +364,59 @@ main { width: 100%; max-width: 1240px; margin: 0 auto; padding: 22px 24px 44px; 
 }
 .card h3 .sub { font-weight: 400; color: var(--muted); font-size: 12px; }
 
+/* 卡片内的小节标题（把多组配置收进同一张卡片） */
+.card h4.sub-title {
+  display: flex; align-items: center; gap: 8px;
+  margin: 16px 0 10px; font-size: 13px; font-weight: 650; color: #3d4a76;
+}
+.card h4.sub-title::before {
+  content: ""; width: 14px; height: 3px; border-radius: 999px;
+  background: linear-gradient(90deg, #4f6bff, #06b6d4);
+  opacity: .85;
+}
+.card h4.sub-title:first-of-type { margin-top: 4px; }
+
+/* 「高级设置」折叠区：默认收起，点开才显示细节，给新手留出主路径 */
+details.adv {
+  margin-top: 12px;
+  border: 1px dashed rgba(79, 107, 255, .28);
+  border-radius: var(--radius-sm);
+  background: rgba(79, 107, 255, .04);
+  padding: 0 12px;
+  transition: background .2s, border-color .2s;
+}
+details.adv[open] { background: rgba(79, 107, 255, .06); border-color: rgba(79, 107, 255, .38); }
+details.adv > summary {
+  list-style: none; cursor: pointer; user-select: none;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 0; font-size: 12.5px; font-weight: 600; color: #3c55cf;
+}
+details.adv > summary::-webkit-details-marker { display: none; }
+details.adv > summary:hover { color: #2f45b8; }
+details.adv > summary:focus-visible { outline: 2px solid rgba(79, 107, 255, .5); outline-offset: 2px; border-radius: 8px; }
+.adv-mark {
+  position: relative; width: 16px; height: 16px; flex: none;
+  border-radius: 5px; border: 1px solid rgba(79, 107, 255, .5);
+  background: rgba(255, 255, 255, .92);
+  transition: background .2s, border-color .2s;
+}
+.adv-mark::before, .adv-mark::after {
+  content: ""; position: absolute; inset: 0; margin: auto;
+  background: #4f6bff; border-radius: 2px;
+}
+.adv-mark::before { width: 8px; height: 1.6px; }
+.adv-mark::after { width: 1.6px; height: 8px; transition: transform .2s, opacity .2s; }
+details.adv[open] > summary .adv-mark { background: linear-gradient(135deg, #4f6bff, #8b5cf6); border-color: transparent; }
+details.adv[open] > summary .adv-mark::before,
+details.adv[open] > summary .adv-mark::after { background: #fff; }
+details.adv[open] > summary .adv-mark::after { transform: scaleY(0); opacity: 0; }
+.adv-body { padding: 2px 0 12px; animation: advIn .22s ease both; }
+.adv-body > .field:last-child, .adv-body > .row:last-child, .adv-body > p:last-child { margin-bottom: 0; }
+@keyframes advIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .stat {
   background: linear-gradient(160deg, rgba(79, 107, 255, .10), rgba(139, 92, 246, .07));
   border: 1px solid rgba(255, 255, 255, .9);
