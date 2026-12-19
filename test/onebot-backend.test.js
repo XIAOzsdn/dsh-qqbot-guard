@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime, candidateWsUrls, parseLagrangeConfig, findRunningProcess } from '../lib/onebot-backend.js';
+import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime, candidateWsUrls, parseLagrangeConfig, findRunningProcess, searchBackendCommand } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
 import { BotManager } from '../lib/bot.js';
 
@@ -188,6 +188,16 @@ test('协议端预设：默认 LLOneBot，Lagrange 排最后，未知 id 回退 
   assert.equal(ids[0], 'llonebot');
   assert.equal(ids[ids.length - 1], 'lagrange');
   assert.match(BACKENDS.lagrange.label, /停止维护/u);
+});
+
+test('searchBackendCommand：自动搜索协议端可执行文件，未知类型返回空串且不抛异常', () => {
+  assert.equal(searchBackendCommand('custom'), '');
+  assert.equal(searchBackendCommand(''), '');
+  for (const id of ['llonebot', 'napcat', 'gocqhttp', 'lagrange']) {
+    const found = searchBackendCommand(id);
+    assert.equal(typeof found, 'string');
+    if (found) assert.match(found, /\.(exe|bat)$/iu, '命中时必须是可执行文件或批处理');
+  }
 });
 
 test('WebUI 地址不做预设：留空即由插件实时读取协议端 webui.json', () => {
