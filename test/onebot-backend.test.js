@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { mkdtempSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime, candidateWsUrls, parseLagrangeConfig, findRunningProcess, searchBackendCommand } from '../lib/onebot-backend.js';
+import { BACKENDS, resolveBackendConfig, resolveBackendProfile, probeTcp, spawnBackend, wsTarget, extractConsoleQr, stripAnsi, extractConsoleQrHtml, ansiLineToHtml, inspectCommand, firstCommandToken, findQrImageFile, sniffImageMime, candidateWsUrls, parseLagrangeConfig, findRunningProcess, searchBackendCommand, readOneBot11Config } from '../lib/onebot-backend.js';
 import { inferBackendId, normalizeSettings } from '../lib/config.js';
 import { BotManager } from '../lib/bot.js';
 
@@ -188,6 +188,27 @@ test('协议端预设：默认 LLOneBot，Lagrange 排最后，未知 id 回退 
   assert.equal(ids[0], 'llonebot');
   assert.equal(ids[ids.length - 1], 'lagrange');
   assert.match(BACKENDS.lagrange.label, /停止维护/u);
+});
+
+test('readOneBot11Config：按协议端自身配置读取正向 WS 端口与 token', () => {
+  const base = mkdtempSync(join(tmpdir(), 'qqg-11-'));
+  try {
+    const dir = join(base, 'data', 'config');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'onebot11_123456.json'), JSON.stringify({ enableWs: true, wsPort: 4321, token: 'tk' }));
+    const found = readOneBot11Config([base]);
+    assert.equal(found.port, 4321);
+    assert.equal(found.token, 'tk');
+    // NapCat 嵌套结构
+    const base2 = mkdtempSync(join(tmpdir(), 'qqg-11-'));
+    const dir2 = join(base2, 'config');
+    mkdirSync(dir2, { recursive: true });
+    writeFileSync(join(dir2, 'onebot11_1.json'), JSON.stringify({ network: { websocketServers: [{ port: 5555, token: 'a', enable: true }] } }));
+    assert.equal(readOneBot11Config([base2]).port, 5555);
+    assert.equal(readOneBot11Config([join(base, 'nope')]), null);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });
 
 test('searchBackendCommand：自动搜索协议端可执行文件，未知类型返回空串且不抛异常', () => {
