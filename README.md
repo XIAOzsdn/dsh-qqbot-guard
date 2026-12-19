@@ -130,66 +130,38 @@ dsh plugin --profile web add "<插件绝对路径>"
 不需要改代码，也不需要图形界面。把下面这段发给 AI，它自己按文件名找文件、写数据。
 
 ```text
-给 dsh-qqbot-guard 配置「完全手动模式」。自己按文件名查找，不要假设固定安装路径；只改本地文件，不改协议端配置。
+给 dsh-qqbot-guard 配「完全手动模式」。按文件名找，不假设安装路径；只改本地 settings.json，不改协议端配置。
 
-一、定位文件（都靠文件名与进程自己找）
-- 插件数据文件：settings.json（插件数据目录内，与 state.json、announcements.json、audit.jsonl 同目录）。
-  定位方式：搜 qqbot-guard 目录下的 settings.json；或从 dsh 进程 --profile 参数推出 profile 名，取同级 settings.json。
-  只改 settings.json，不要动 state.json / announcements.json / audit.jsonl。
-- 协议端：先查运行中进程（LLBot: llbot；NapCat: napcat / NapCatWinBootMain；go-cqhttp: gocqhttp）拿可执行文件路径，
-  再在其安装目录内按文件名找：
-  - 正向 WS：onebot11_*.json（LLBot 常在 data/config/，NapCat 常在 config/）
-  - LLBot 主配置：default_config.json（含 webui.host / webui.port），WebUI 密码：webui_token.txt
-  - NapCat WebUI：webui.json（含 port / token）
+一、定位
+- settings.json：与 state.json / announcements.json / audit.jsonl 同目录；搜 qqbot-guard/settings.json，或由 dsh --profile 推出 profile 后取同级。只改这一个文件。
+- 协议端：先按进程取可执行文件路径（LLBot=llbot；NapCat=napcat / NapCatWinBootMain；go-cqhttp=gocqhttp），再在其安装目录按文件名找：
+  - 正向 WS 配置：onebot11_*.json（LLBot 多在 data/config/，NapCat 多在 config/）
+  - LLBot 主配置：default_config.json（webui.host / webui.port），WebUI 密码：webui_token.txt
+  - NapCat WebUI：webui.json（port / token）
 
-二、读协议端真实值（禁止用默认值猜）
-- onebot11_*.json：LLBot 取 enableWs / wsPort / token；NapCat 取 network.websocketServers[] 中 enable=true 的 port / token
-- default_config.json：取 webui.host / webui.port；webui.json：取 port / token
-- 没有启用的正向 WS：告诉我该开哪一项，不要自己改协议端配置
+二、读协议端真实值（禁止用默认值推断）
+- onebot11_*.json：LLBot 取 enableWs / wsPort / token；NapCat 取 network.websocketServers[] 中 enable=true 的 port / token。
+- default_config.json 取 webui.host / webui.port；webui.json 取 port / token。
+- 没有启用的正向 WebSocket：只说明需要在协议端启用「WebSocket 服务端（正向）」，不要改协议端配置。
 
-三、改 settings.json 里的 napcat 对象（原代码 → 修改后）
-原代码可能是这样（字段顺序、有无都可能不同，按 key 定位，不要整段替换）：
-{
-  "napcat": {
-    "enabled": true,
-    "backend": "llonebot",
-    "wsUrl": "ws://127.0.0.1:3001",
-    "webuiUrl": "",
-    "token": "",
-    "startCommand": ""
-  }
-}
-改成（保留原有其它 key，只增改下面这些）：
-{
-  "napcat": {
-    "enabled": true,
-    "manualMode": true,
-    "backend": "custom",
-    "wsHost": "127.0.0.1",
-    "wsPort": 3001,
-    "wsPath": "",
-    "wsUrl": "ws://127.0.0.1:3001",
-    "token": "",
-    "startCommand": "C:\\LLBot\\llbot.exe",
-    "startArgs": "",
-    "webuiHost": "127.0.0.1",
-    "webuiPort": 3080,
-    "webuiUrl": "http://127.0.0.1:3080"
-  }
-}
-逐项规则：
-- manualMode: true（必须，关闭自动探测与地址纠正）；backend: "custom"（必须，避免被协议端预设覆盖）；enabled: true。
-- wsHost / wsPort / wsPath 取第二步的值；wsUrl 必须等于 ws://<wsHost>:<wsPort><wsPath>。
-- token 取第二步；没有就空字符串。
-- startCommand 只写可执行文件绝对路径，反斜杠写成 \\；startArgs 写启动参数，没有就空字符串。
-- webuiHost / webuiPort 取第二步；webuiUrl 必须等于 http://<webuiHost>:<webuiPort>。
-- 其它已有 key 一律保留，不要删除、不要重置为默认值；写完保证 JSON 可被解析。
+三、改 settings.json 的 napcat（按 key 定位，保留其它 key，不整段替换）
+改前可能为：
+{"napcat":{"enabled":true,"backend":"llonebot","wsUrl":"ws://127.0.0.1:3001","webuiUrl":"","token":"","startCommand":""}}
+改后应为（示例值用第二步读到的实际值替换）：
+{"napcat":{"enabled":true,"manualMode":true,"backend":"custom","wsHost":"127.0.0.1","wsPort":3001,"wsPath":"","wsUrl":"ws://127.0.0.1:3001","token":"","startCommand":"C:\\LLBot\\llbot.exe","startArgs":"","webuiHost":"127.0.0.1","webuiPort":3080,"webuiUrl":"http://127.0.0.1:3080"}}
+规则：
+- manualMode=true（关闭自动探测与地址纠正）；backend="custom"（避免被协议端预设覆盖）；enabled=true。
+- wsHost / wsPort / wsPath 用第二步的值；wsUrl 必须与之自洽：ws://<wsHost>:<wsPort><wsPath>。
+- token 用第二步的值，没有则 ""。
+- startCommand 只写可执行文件绝对路径（反斜杠写成 \\）；startArgs 写启动参数，没有则 ""。
+- webuiHost / webuiPort 用第二步的值；webuiUrl 必须为 http://<webuiHost>:<webuiPort>。
+- 其它 key 全部保留，不删除、不重置；写完后 JSON 必须可解析。
 
 四、生效与自检
-- 插件只在启动时读 settings.json：改完重启 dsh web（或重载插件）才生效。
-- 输出一张表：key / 值 / 来源文件与字段（≤10 行），并附改前改后两段 JSON 片段供我核对。
-- 报「端口不可连」：协议端未启动或未启用正向 WS，或与 wsPort 不一致 → 改 wsPort 与 wsUrl；
-  报「连接失败」：token 不对 → 改 token。
+- 插件仅在启动时读 settings.json：改完需重启 dsh web 或重载插件。
+- 输出：key / 值 / 来源文件与字段 对照表（≤10 行），并附改前、改后两段 JSON 片段。
+- 报「端口不可连」：协议端未启动、未启用正向 WS、或 wsPort 与协议端不一致 → 改 wsPort 与 wsUrl。
+- 报「连接失败」：token 不匹配 → 改 token。
 ```
 
 ---
