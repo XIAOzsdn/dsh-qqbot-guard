@@ -174,7 +174,6 @@ function composeStartCommand(pathText, args) {
 }
 
 const $ = (id) => document.getElementById(id);
-const admin = () => state.me?.role === 'admin';
 
 /* ---------------- 基础工具 ---------------- */
 function esc(v) {
@@ -257,21 +256,6 @@ function mergePatchLocal(base, patch) {
     out[key] = bothPlain ? mergePatchLocal(cur, value) : value;
   }
   return out;
-}
-function isBasicPatchClient(patch, prefix = '') {
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return false;
-  const entries = Object.entries(patch);
-  if (!entries.length) return false;
-  return entries.every(([key, value]) => {
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (value && typeof value === 'object' && !Array.isArray(value)) return isBasicPatchClient(value, path);
-    if (/^moderation\.(keywords|fuzzy\.extras)$/u.test(path)) return true;
-    if (/^join\.welcome\.(template|variants)$/u.test(path)) return true;
-    if (/^groups\.[^.]+\.moderation\.(keywords|fuzzy\.extras)$/u.test(path)) return true;
-    if (/^groups\.[^.]+\.join\.welcome\.(template|variants)$/u.test(path)) return true;
-    if (/^groups\.[^.]+\.__replace$/u.test(path) && value === true) return true;
-    return false;
-  });
 }
 function statusInfo(status) {
   if (!status) return { cls: 'off', text: '未初始化' };
@@ -442,30 +426,21 @@ function showLanguage() {
 
 async function setup(event) {
   event.preventDefault();
-  const adminPassword = $('setup-admin').value;
-  const operatorPassword = $('setup-operator').value;
+  const password = $('setup-password').value;
   const error = $('setup-error');
   error.textContent = '';
-  if (adminPassword !== $('setup-admin2').value) {
-    error.textContent = '两次输入的最高管理员密码不一致';
+  if (password !== $('setup-password2').value) {
+    error.textContent = '两次输入的密码不一致';
     return;
   }
-  if (operatorPassword !== $('setup-operator2').value) {
-    error.textContent = '两次输入的普通管理员密码不一致';
-    return;
-  }
-  const bad = pwdProblem(adminPassword) || pwdProblem(operatorPassword);
+  const bad = pwdProblem(password);
   if (bad) {
     error.textContent = bad;
     return;
   }
-  if (adminPassword === operatorPassword) {
-    error.textContent = '两个角色的密码不能相同';
-    return;
-  }
   const r = await authReq('/api/qqg/setup', {
     method: 'POST',
-    body: { adminPassword, operatorPassword },
+    body: { password },
   });
   if (!r.ok) {
     error.textContent = r.error?.message || '设置失败';
@@ -473,7 +448,7 @@ async function setup(event) {
   }
   state.me = r.data;
   state.security = r.data.security || null;
-  for (const id of ['setup-admin', 'setup-admin2', 'setup-operator', 'setup-operator2']) $(id).value = '';
+  for (const id of ['setup-password', 'setup-password2']) $(id).value = '';
   showApp();
   await loadBoot();
 }
@@ -598,8 +573,7 @@ async function refreshStatus() {
 }
 
 function updateHeader() {
-  const role = state.me?.role === 'admin' ? '最高管理员' : '普通管理员';
-  $('role-badge').textContent = role;
+  $('role-badge').textContent = '管理员';
   const info = statusInfo(state.status);
   const badge = $('bot-badge');
   badge.textContent = info.text;
@@ -614,56 +588,18 @@ async function savePatch(patch, opts = {}) {
     toast('没有需要保存的修改');
     return;
   }
-  const basic = isBasicPatchClient(patch);
-  let token = '';
-  if (!admin() && !basic) {
-    const summary = summarize(patch);
-    for (let i = 1; i <= 3; i++) {
-      const ok = await modal(
-        `第 ${i}/3 次确认`,
-        `你正在以普通管理员身份修改账号级别的设置，保存后会通知所有已加入的群；如果配置了通知对象，会在群里 @ 该成员。\n\n变更内容：\n${summary}`,
-        i === 3 ? '确认保存' : '继续确认',
-      );
-      if (!ok) return;
-      const c = await req('/settings/challenge', { method: 'POST', body: {} });
-      if (!c.ok) {
-        toast(c.error?.message || '确认失败', true);
-        return;
-      }
-      if (i === 3) token = c.data.token;
-    }
-  }
-  const r = await req('/settings', { method: 'POST', body: { patch, confirmToken: token } });
+  const r = await req('/settings', { method: 'POST', body: { patch } });
   if (!r.ok) {
     toast(r.error?.message || '保存失败', true);
     return;
-  }
-  if (r.data?.notify?.queued) {
-    toast(`已保存，并已向 ${r.data.notify.groups} 个群发送变更通知`);
-  } else {
-    toast('已保存');
   }
   if (opts.reload === false && state.boot?.settings) {
     // 即时保存：就地更新基线，不整页重渲染，避免冲掉其它区块正在编辑的内容
     state.boot.settings = mergePatchLocal(state.boot.settings, patch);
   } else {
+    toast('已保存');
     await loadBoot();
   }
-}
-
-function summarize(patch, prefix = '', out = []) {
-  for (const [key, value] of Object.entries(patch || {})) {
-    if (key.startsWith('__')) continue;
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (value && typeof value === 'object' && !Array.isArray(value)) summarize(value, path, out);
-    else {
-      const text = /secret/iu.test(path) ? '已更新（隐藏）'
-        : (Array.isArray(value) ? value.join('、') : String(value));
-      out.push(`${path}：${text.slice(0, 60)}${text.length > 60 ? '…' : ''}`);
-    }
-    if (out.length >= 10) break;
-  }
-  return out.join('\n');
 }
 
 function sectionPatch(sections) {
@@ -676,14 +612,13 @@ function sectionPatch(sections) {
 }
 
 /**
- * 自动保存：容器里任意控件改完就提交，不再需要「保存」按钮。
+ * 自动保存：容器里任意控件改完就提交，不需要「保存」按钮。
  * 勾选框 / 下拉框立即提交；输入框与文本域停手 700ms 后提交，避免逐字发请求。
- * 普通管理员改动账号级设置需要三次确认，因此只有最高管理员走自动保存。
  */
 const AUTOSAVE_DELAY_MS = 700;
 
 function bindAutoSave(root, collect) {
-  if (!root || !admin()) return;
+  if (!root) return;
   let timer = null;
   const flush = () => {
     clearTimeout(timer);
@@ -704,9 +639,7 @@ function bindAutoSave(root, collect) {
 
 /** 自动保存状态提示（替代原来的「保存」按钮） */
 function autoSaveHint() {
-  return admin()
-    ? '<span class="hint">改动自动保存并立即生效，无需手动保存</span>'
-    : '<span class="hint">普通管理员修改账号级设置需三次确认，请点右侧按钮保存</span>';
+  return '<span class="hint">改动自动保存并立即生效，无需手动保存</span>';
 }
 
 /* ---------------- 渲染 ---------------- */
@@ -735,6 +668,12 @@ function renderTabs() {
     btn.addEventListener('click', () => {
       state.tab = btn.dataset.tab;
       render();
+    });
+    // 悬停光斑跟随鼠标：把指针位置写进 CSS 变量，样式层据此画径向高亮
+    btn.addEventListener('pointermove', (event) => {
+      const rect = btn.getBoundingClientRect();
+      btn.style.setProperty('--mx', `${event.clientX - rect.left}px`);
+      btn.style.setProperty('--my', `${event.clientY - rect.top}px`);
     });
   }
   // 顶部标题跟随当前页面，侧边栏激活项保持可见（窄屏横向滚动时）
@@ -862,7 +801,7 @@ function renderModeration(el) {
   const ro = false;
   el.innerHTML = `
     <div class="card">
-      <h3>违规防护 <span class="sub">${admin() ? '修改后通知所有群' : '普通管理员修改需三次确认'}</span></h3>
+      <h3>违规防护 <span class="sub">修改后立即生效</span></h3>
       <div class="row">
         <label class="check"><input id="m-enabled" type="checkbox" ${m.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用防护</label>
         <label class="check"><input id="m-fuzzy" type="checkbox" ${m.fuzzy.enabled ? 'checked' : ''} ${disabledAttr(ro)}>模糊变体匹配</label>
@@ -878,7 +817,7 @@ function renderModeration(el) {
         <label class="field"><span>同一用户冷却（秒）</span><input id="m-cool" type="number" min="0" value="${m.cooldownSec}" ${disabledAttr(ro)}></label>
       </div>
       <label class="field"><span>违规词（每行一个）</span><textarea id="m-words" ${disabledAttr(false)}>${esc(lines(m.keywords))}</textarea></label>
-      <label class="field"><span>正则规则（每行一个，仅最高管理员可改）</span><textarea id="m-regex" ${disabledAttr(!admin())}>${esc(lines(m.regexes))}</textarea></label>
+      <label class="field"><span>正则规则（每行一个）</span><textarea id="m-regex" ${disabledAttr(ro)}>${esc(lines(m.regexes))}</textarea></label>
       <label class="field"><span>额外模糊别名（每行一个，格式：别名=标准词）</span><textarea id="m-extras" ${disabledAttr(false)}>${esc(lines(m.fuzzy.extras))}</textarea></label>
       <label class="field"><span>图片广告关键词（每行一个）</span><textarea id="m-adwords" ${disabledAttr(ro)}>${esc(lines(m.media.adKeywords))}</textarea></label>
     </div>
@@ -929,7 +868,6 @@ function renderModeration(el) {
     </div>
 
     <div class="row" style="margin-top:14px">
-      ${admin() ? '' : '<button id="m-save" class="btn primary">保存违规防护设置</button>'}
       ${autoSaveHint()}
     </div>
 
@@ -955,7 +893,6 @@ function renderModeration(el) {
       <label class="field"><span>越权拦截词（每行一个）</span><textarea id="g-keywords">${esc(lines(state.draft.guest.guardKeywords))}</textarea></label>
       <p class="hint">安全规则：管理操作、索要系统提示、扮演套设定等请求一律拒绝并警告一次；再次越权禁言 5 分钟。感情牌夹带恶意指令直接禁言 1 小时；信任成员触发时只警告并通告所有群。越权判断全在本地完成，不消耗模型。</p>
       <div class="row" style="margin-top:10px">
-        ${admin() ? '' : '<button id="g-save" class="btn primary">保存普通用户通道</button>'}
         <span class="hint">建议搭配轻量模型或云端 API，避免本机模型占用过高。</span>
       </div>
     </div>`;
@@ -988,8 +925,7 @@ function renderModeration(el) {
   const collectModeration = () => {
     m.keywords = parseLines($('m-words').value);
     m.fuzzy.extras = parseLines($('m-extras').value);
-    if (admin()) m.regexes = parseLines($('m-regex').value);
-    m.enabled = $('m-enabled').checked;
+    m.regexes = parseLines($('m-regex').value);    m.enabled = $('m-enabled').checked;
     m.fuzzy.enabled = $('m-fuzzy').checked;
     m.media.detectImages = $('m-img').checked;
     m.media.detectCards = $('m-card').checked;
@@ -1034,11 +970,9 @@ function renderModeration(el) {
     return savePatch(patch, { reload: false });
   };
 
-  // 改完即存：最高管理员不需要再点保存
+  // 改完即存：所有控件改动自动提交
   bindAutoSave(el, collectModeration);
   bindAutoSave(el, collectGuest);
-  $('m-save')?.addEventListener('click', () => { void collectModeration(); });
-  $('g-save')?.addEventListener('click', () => void collectGuest());
 }
 
 function renderJoin(el) {
@@ -1046,7 +980,7 @@ function renderJoin(el) {
   const ro = false;
   el.innerHTML = `
     <div class="card">
-      <h3>入群审批 <span class="sub">${admin() ? '' : '普通管理员修改需三次确认'}</span></h3>
+      <h3>入群审批 <span class="sub">改动自动保存</span></h3>
       <div class="row">
         <label class="check"><input id="j-auto" type="checkbox" ${j.autoApprove ? 'checked' : ''} ${disabledAttr(ro)}>关键词匹配自动通过</label>
         <label class="check"><input id="j-risk" type="checkbox" ${j.autoDeclineRisk ? 'checked' : ''} ${disabledAttr(ro)}>风险账号自动拒绝</label>
@@ -1060,7 +994,7 @@ function renderJoin(el) {
     </div>
 
     <div class="card">
-      <h3>入群欢迎 <span class="sub">普通管理员可以直接修改</span></h3>
+      <h3>入群欢迎 <span class="sub">改动自动保存</span></h3>
       <label class="check"><input id="j-welcome" type="checkbox" ${j.welcome.enabled ? 'checked' : ''} ${disabledAttr(ro)}>启用欢迎语</label>
       <label class="field"><span>欢迎模板（支持 {user} {name} {group}）</span><textarea id="j-template">${esc(j.welcome.template)}</textarea></label>
       <label class="field"><span>欢迎语变体（每行一条，随机挑选；留空则只用模板）</span><textarea id="j-variants">${esc(lines(j.welcome.variants))}</textarea></label>
@@ -1101,7 +1035,6 @@ function renderJoin(el) {
     </div>
 
     <div class="row" style="margin-top:14px">
-      ${admin() ? '' : '<button id="j-save" class="btn primary">保存入群设置</button>'}
       ${autoSaveHint()}
     </div>`;
 
@@ -1135,7 +1068,6 @@ function renderJoin(el) {
   };
 
   bindAutoSave(el, collectJoin);
-  $('j-save')?.addEventListener('click', () => { void collectJoin(); });
 }
 
 function renderAnnouncements(el) {
@@ -1324,7 +1256,7 @@ function groupNameOf(gid) {
 
 function renderGroups(el) {
   const groups = groupList();
-  const ro = !admin();
+  const ro = false;
   if (!state.groupSel && groups.length) state.groupSel = groups[0].gid;
   const override = state.draft.groups?.[state.groupSel] || {};
   el.innerHTML = `
@@ -1345,7 +1277,7 @@ function renderGroups(el) {
     </div>
 
     <div class="card">
-      <h3>按群覆盖设置 <span class="sub">留空 = 继承全局；普通管理员修改需三次确认</span></h3>
+      <h3>按群覆盖设置 <span class="sub">留空 = 继承全局</span></h3>
       <label class="field"><span>选择群</span>
         <select id="g-sel">
           ${groups.map((g) => `<option value="${esc(g.gid)}" ${state.groupSel === g.gid ? 'selected' : ''}>${esc(g.name || g.gid)}</option>`).join('')}
@@ -1364,7 +1296,7 @@ function renderGroups(el) {
         <label class="field"><span>覆盖欢迎语变体（每行一条，留空继承）</span><textarea id="og-welcome">${esc(lines(override.join?.welcome?.variants || []))}</textarea></label>
       </div>
       <label class="check"><input id="og-reset" type="checkbox">清除该群所有覆盖，恢复继承</label>
-      <div class="row" style="margin-top:10px">${admin() ? '' : '<button id="og-save" class="btn primary">保存该群设置</button>'}${autoSaveHint()}</div>
+      <div class="row" style="margin-top:10px">${autoSaveHint()}</div>
     </div>
 
     <div class="card">
@@ -1435,12 +1367,11 @@ function renderGroups(el) {
     const patch = { groups: { [gid]: {} } };
     if (Object.keys(mod).length) patch.groups[gid].moderation = mod;
     if (Object.keys(join).length) patch.groups[gid].join = join;
-    if (admin()) patch.groups[gid].__replace = true;
+    patch.groups[gid].__replace = true;
     return savePatch(patch, { reload: false });
   };
 
   bindAutoSave(el, collectOverride);
-  $('og-save')?.addEventListener('click', () => { void collectOverride(); });
 
   const setHint = (napcat, total) => {
     const hint = $('mem-hint');
@@ -1511,7 +1442,6 @@ function renderGroups(el) {
   $('mem-gid').addEventListener('change', search);
   $('mem-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
   $('mem-sync').addEventListener('click', async () => {
-    if (!admin()) return toast('需要最高管理员权限', true);
     const gid = $('mem-gid')?.value ?? '';
     $('mem-sync').disabled = true;
     $('mem-sync').textContent = '同步中…';
@@ -1589,7 +1519,6 @@ function renderGroups(el) {
 }
 
 async function memberAction(gid, target, action) {
-  if (!admin()) return toast('需要最高管理员权限', true);
   const uid = String(target?.uid || '').trim();
   const qq = String(target?.qq || '').trim();
   if (!uid && !qq) return toast('缺少成员标识', true);
@@ -1883,18 +1812,18 @@ function renderSettings(el) {
     </div>
 
     <div class="card">
-      <h3>变更通知对象 <span class="sub">仅普通管理员修改时 @</span></h3>
+      <h3>安全告警通知对象 <span class="sub">信任成员越权时 @ 他</span></h3>
       <div class="grid cols-2">
         <label class="field"><span>通知对象昵称（必填）</span><input id="s-notify-name" value="${esc(s.panel.notifyName)}" placeholder="例如：群主昵称" ${disabledAttr(ro)}></label>
         <label class="field"><span>成员 QQ 号（可留空）</span><input id="s-notify-uid" value="${esc(s.panel.notifyOpenid)}" placeholder="不知道就留空；同名时再填" ${disabledAttr(ro)}></label>
       </div>
-      <label class="field"><span>从成员列表选择（自动填入昵称与 openid）</span>
+      <label class="field"><span>从成员列表选择（自动填入昵称与 QQ 号）</span>
         <select id="s-notify-member" ${disabledAttr(ro)}><option value="">加载中…</option></select></label>
       <div class="row" style="margin-top:2px">
         <button id="s-notify-check" class="btn">验证通知对象</button>
         <span id="s-notify-result" class="hint"></span>
       </div>
-      <p class="hint">QQ 协议端能提供成员 QQ 号，可直接按 QQ 号 @ 人（开启协议端成员目录后，成员列表会额外显示 QQ 号，但通知仍按 openid/昵称匹配）。留空 openid 时按昵称匹配：群内该昵称唯一就 @ 他；有同名成员则需要补 openid 或从上面列表选人。@ 仅在普通管理员修改机器人级设置时生效。</p>
+      <p class="hint">信任成员触发越权指令时，插件会向所有群通告并 @ 这里的成员。填了 QQ 号时要求昵称与 QQ 号同时匹配；留空 QQ 号时按昵称匹配，群内该昵称唯一才会 @。</p>
     </div>
 
     <div class="card">
@@ -2021,25 +1950,22 @@ function renderSettings(el) {
     <div class="card">
       <h3>安全</h3>
       <dl class="kv">
-        <dt>当前角色</dt><dd>${admin() ? '最高管理员（全部权限）' : '普通管理员（可改设置，账号级修改需三次确认）'}</dd>
+        <dt>当前账户</dt><dd>管理员（全部权限）</dd>
         <dt>面板密码</dt><dd>${state.security?.initialized ? '已设置，可在下方修改' : '尚未设置'}</dd>
       </dl>
-      ${admin() ? `
-      <div class="grid cols-3" style="margin-top:12px">
-        <label class="field"><span>要修改的密码</span>
-          <select id="pw-target"><option value="admin">最高管理员</option><option value="operator">普通管理员</option></select></label>
-        <label class="field"><span>当前最高管理员密码</span><input id="pw-current" type="password"></label>
+      <div class="grid cols-2" style="margin-top:12px">
+        <label class="field"><span>当前密码</span><input id="pw-current" type="password"></label>
         <label class="field"><span>新密码</span><input id="pw-new" type="password"></label>
       </div>
       <button id="pw-save" class="btn">修改密码</button>
-      <p class="hint">${pwdRule}</p>` : ''}
+      <p class="hint">${pwdRule}</p>
     </div>
 
     <div class="card">
       <h3>配置备份与恢复</h3>
       <div class="row">
         <button id="cfg-export" class="btn">导出配置 JSON</button>
-        ${admin() ? '<button id="cfg-import" class="btn danger">导入配置</button>' : ''}
+        <button id="cfg-import" class="btn danger">导入配置</button>
       </div>
       <p class="hint">导出的文件包含词表、按群配置、公告、黑名单；不含任何密钥（AI 密钥、协议端 token）。</p>
     </div>
@@ -2069,7 +1995,6 @@ function renderSettings(el) {
     </div>
 
     <div class="row" style="margin-top:14px">
-      ${admin() ? '' : '<button id="s-save" class="btn primary">保存设置</button>'}
       ${autoSaveHint()}
     </div>`;
 
@@ -2106,7 +2031,7 @@ function renderSettings(el) {
   };
   $('s-notify-check').addEventListener('click', () => { void verifyNotify(false); });
 
-  // 成员列表：选中后自动填入昵称与 openid，免去手动找 openid
+  // 成员列表：选中后自动填入昵称与 QQ 号，免去手动查找
   void (async () => {
     const sel = $('s-notify-member');
     if (!sel) return;
@@ -2677,27 +2602,20 @@ function renderSettings(el) {
     return savePatch(patch, { reload: false });
   };
 
-  // 改完即存：最高管理员不需要再点保存（普通管理员仍需三次确认，保留按钮）
+  // 改完即存：所有设置自动保存，无需「保存」按钮
   bindAutoSave(el, collectSettings);
-  $('s-save')?.addEventListener('click', async () => {
-    const ok = await collectSettings();
-    if (!ok) return;
-    if ($('s-notify-name').value.trim()) void verifyNotify(true);
-  });
 
-  if (admin()) {
-    $('pw-save').addEventListener('click', async () => {
-      const problem = pwdProblem($('pw-new').value);
-      if (problem) return toast(problem, true);
-      const r = await authReq('/api/qqg/password', {
-        method: 'POST',
-        body: { target: $('pw-target').value, currentPassword: $('pw-current').value, newPassword: $('pw-new').value },
-      });
-      if (!r.ok) return toast(r.error?.message || '修改失败', true);
-      toast('密码已修改，请用新密码重新登录');
-      showLogin();
+  $('pw-save').addEventListener('click', async () => {
+    const problem = pwdProblem($('pw-new').value);
+    if (problem) return toast(problem, true);
+    const r = await authReq('/api/qqg/password', {
+      method: 'POST',
+      body: { currentPassword: $('pw-current').value, newPassword: $('pw-new').value },
     });
-  }
+    if (!r.ok) return toast(r.error?.message || '修改失败', true);
+    toast('密码已修改，请用新密码重新登录');
+    showLogin();
+  });
 
   $('cfg-export').addEventListener('click', async () => {
     const r = await req('/config/export?secrets=0');
@@ -2705,36 +2623,28 @@ function renderSettings(el) {
     download('qqbot-guard-config.json', JSON.stringify(r.data, null, 2));
   });
 
-  if (admin()) {
-    $('cfg-import').addEventListener('click', () => {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'application/json,.json';
-      input.addEventListener('change', async () => {
-        const file = input.files?.[0];
-        if (!file) return;
-        let data;
-        try {
-          data = JSON.parse(await file.text());
-        } catch {
-          return toast('文件不是合法 JSON', true);
-        }
-        for (let i = 1; i <= 3; i++) {
-          const ok = await modal(`导入确认 ${i}/3`, '导入会覆盖当前设置、公告和黑名单，并重启 QQ 账号连接。请确认文件来源可信。', i === 3 ? '确认导入' : '继续');
-          if (!ok) return;
-        }
-        const c = await req('/settings/challenge', { method: 'POST', body: {} });
-        const c2 = await req('/settings/challenge', { method: 'POST', body: {} });
-        const c3 = await req('/settings/challenge', { method: 'POST', body: {} });
-        if (!c.ok || !c2.ok || !c3.ok) return toast('确认令牌获取失败', true);
-        const r = await req('/config/import', { method: 'POST', body: { data, confirmToken: c3.data.token } });
-        if (!r.ok) return toast(r.error?.message || '导入失败', true);
-        toast('导入完成');
-        await loadBoot();
-      });
-      input.click();
+  $('cfg-import').addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      let data;
+      try {
+        data = JSON.parse(await file.text());
+      } catch {
+        return toast('文件不是合法 JSON', true);
+      }
+      const confirmed = await modal('导入确认', '导入会覆盖当前设置、公告和黑名单，并重启 QQ 账号连接。请确认文件来源可信。', '确认导入');
+      if (!confirmed) return;
+      const r = await req('/config/import', { method: 'POST', body: { data } });
+      if (!r.ok) return toast(r.error?.message || '导入失败', true);
+      toast('导入完成');
+      await loadBoot();
     });
-  }
+    input.click();
+  });
 
   $('compat-net').addEventListener('click', async () => {
     const r = await req('/compat?network=1');
