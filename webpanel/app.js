@@ -737,6 +737,11 @@ function renderTabs() {
       render();
     });
   }
+  // 顶部标题跟随当前页面，侧边栏激活项保持可见（窄屏横向滚动时）
+  const current = TABS.find(([id]) => id === state.tab);
+  const title = $('page-title');
+  if (title) title.textContent = current ? current[1] : '总览';
+  $('tabs').querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function renderOverview(el) {
