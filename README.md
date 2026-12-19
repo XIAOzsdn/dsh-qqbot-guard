@@ -417,7 +417,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 >
 > **v1.7.4 变更**：协议端支持在面板里切换 NapCat / LLOneBot / go-cqhttp / 自定义。
 >
-> **v1.7.15 变更**：默认协议端改为 **LLOneBot**。Lagrange.OneBot 官方已停止对 OneBot 版本的维护（主线转向 V2 / Milky，中央 SignServer 已终止），仍保留在列表末位可用，但需自备签名服务、需要专业能力。
+> **v1.7.15 变更**：默认协议端改为 **LLOneBot**（正向 WS `ws://127.0.0.1:3001`）。Lagrange.OneBot 列于末位保留：官方 V1 OneBot 分支已停止维护，中央 SignServer 终止服务，登录须由自建或第三方 SignServer 提供签名。
 
 用**普通 QQ 账号**（OneBot v11 协议端）管理群，限制少很多：
 
@@ -437,7 +437,7 @@ v1.6.4 起只走普通 QQ 账号，全员禁言**优先用协议端原生群级�
 | NapCat | 中：需 `quickLogin` 缓存才能免扫码 | 否（Shell 无头版） | `ws://127.0.0.1:3001` | 功能全，但缓存失效后要重新登录 QQ |
 | go-cqhttp | — | 否 | `ws://127.0.0.1:6700` | 老牌实现，已停止维护 |
 | 自定义 | 取决于实现 | 取决于实现 | 自行填写 | 任意兼容 OneBot v11 的协议端 |
-| Lagrange.OneBot（列表末位） | 高：本地 `keystore.json`（但需自备签名服务） | 否 | `ws://127.0.0.1:8081`（常见模板） | **官方已停止对 OneBot 版本的维护**（主线转向 V2 / Milky，中央 SignServer 已终止）。仍可继续使用，只是需要具备专业能力：自建签名服务或接入第三方 SignServer，否则启动数秒后即因 `MagicSigner` 不可用而退出。插件连接它监听的 **ForwardWebSocket**（以 `appsettings.json → Implementations → ForwardWebSocket` 为准）；`ReverseWebSocket` / `HttpPost` 里的端口是**对端（框架/服务）**地址，不能用于连接 |
+| Lagrange.OneBot（列表末位） | 高：本地 `keystore.json` | 否 | `ws://127.0.0.1:8081`（常见模板） | 官方 V1 OneBot 分支已停止维护（主线迁移至 V2 / Milky，中央 SignServer 已终止）。该实现仍可运行，但登录依赖自建或第三方 SignServer；缺少签名服务时进程启动数秒即退出。插件连接其监听的 **ForwardWebSocket**（以 `appsettings.json → Implementations → ForwardWebSocket` 为准）；`ReverseWebSocket` / `HttpPost` 中的端口为**对端（框架/服务）**地址，不可用于连接 |
 
 **配置**（设置 → 协议端连接）：
 
@@ -559,7 +559,7 @@ npm run doctor
 | dsh | ≥ 0.2.0-rc.2 |
 | Node.js | ≥ 24.9.0 |
 | 包管理器 | pnpm（dsh 插件安装需要） |
-| QQ 协议端 | **必需**：已安装 OneBot v11 实现（默认推荐 **LLOneBot**，正向 WS 默认 `ws://127.0.0.1:3001`），并启用正向 WebSocket（ForwardWebSocket）。NapCat / go-cqhttp / 自定义同样可切换。Lagrange.OneBot 官方已停止 OneBot 版本维护，仍可选但需自备签名服务 |
+| QQ 协议端 | **必需**：已安装 OneBot v11 实现并启用正向 WebSocket（ForwardWebSocket）。默认 **LLOneBot**，正向 WS 默认 `ws://127.0.0.1:3001`；NapCat / go-cqhttp / 自定义可切换。Lagrange.OneBot 列于末位保留，但官方 V1 OneBot 分支已停止维护，登录依赖自建或第三方 SignServer |
 | QQ 账号 | 在目标群里是群主/管理员（禁言、踢人、真·群公告都需要权限），且**不要同时在其它 QQ 客户端登录** |
 
 安装 pnpm（任选其一）：
@@ -586,7 +586,7 @@ corepack prepare pnpm@latest --activate
 4. OneBot v11 协议检测：只判断本机是否已安装协议端（LLOneBot / NapCat / go-cqhttp 任一即可，优先 LLOneBot），不读端口、不改协议端配置。
    - 已安装：记录类型，继续第 5 步。
    - 未安装：告知「未检测到 OneBot v11 协议端，插件暂不可用」，给出 LLOneBot 下载地址，然后继续第 5 步。
-   - 不要推荐 Lagrange.OneBot：官方已停止对 OneBot 版本的维护（中央 SignServer 已终止），未自建签名服务会启动数秒后退出；用户明确要求时才说明需自备签名服务。
+   - 不要推荐 Lagrange.OneBot：官方 V1 OneBot 分支已停止维护且中央 SignServer 终止。未部署签名服务时进程启动数秒即退出；仅当用户明确要求时说明需自建或接入第三方 SignServer。
 
 5. 首次部署：dsh plugin --profile web add "<插件绝对路径>"，重启 dsh web；界面语言默认简体中文，不要改动其它插件配置，不要删除数据。
 
