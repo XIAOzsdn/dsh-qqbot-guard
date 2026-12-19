@@ -132,6 +132,13 @@ test('parseLagrangeConfig：兼容旧版 WebSocket 对象与 Servers 数组布�
   assert.equal(parseLagrangeConfig('not json'), null);
 });
 
+test('parseLagrangeConfig：读取签名服务地址（缺失时为空串，用于秒退诊断）', () => {
+  const withSign = parseLagrangeConfig({ SignServerUrl: 'http://127.0.0.1:8080', Implementations: [] });
+  assert.equal(withSign.signServerUrl, 'http://127.0.0.1:8080');
+  const noSign = parseLagrangeConfig({ Implementations: [] });
+  assert.equal(noSign.signServerUrl, '', '未配置签名服务时为空串，诊断据此提示 MagicSigner 不可用');
+});
+
 test('sniffImageMime：按文件头识别图片类型，非图片返回空串', () => {
   assert.equal(sniffImageMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])), 'image/png');
   assert.equal(sniffImageMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
