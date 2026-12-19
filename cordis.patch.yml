@@ -1,5 +1,5 @@
 # dsh-qqbot-guard：QQ 群管理插件
-# 安装后自动出现「QQ 群管家」设置页。
+# 插件不提供 dsh 设置页：安装后按日志提示的地址打开独立网页控制台即可。
 - insert:
     - id: qqbot-guard
       name: dsh-qqbot-guard
