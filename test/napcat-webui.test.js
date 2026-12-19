@@ -78,7 +78,7 @@ test('未配置 / 连不上：返回结构化原因，不抛异常', async () =>
   const webui = new NapCatWebUi({ baseUrl: '', token: '' });
   const s = await webui.status();
   assert.equal(s.configured, false);
-  assert.match(s.reason, /WebUI 地址/u);
+  assert.match(s.reason, /webui\.json/u);
 
   const stub = stubFetch(() => ({ ok: false, status: 500, json: { code: -1, message: 'boom' } }));
   try {
