@@ -24,9 +24,18 @@
 - 「检查协议端状态」返回 `detectedCommand`，面板自动填入启动命令；「立即启动协议端」时命令为空会先搜索、命中即写回设置再启动
 - 启动命令输入框占位文案改为「留空 = 插件自动搜索协议端可执行文件」
 
+### 修正：协议端名称与配置路径对齐 Lucky Lillia Bot（LLBot）
+
+- 协议端名称更正：LLOneBot 已更名为 **Lucky Lillia Bot（LLBot）**，面板与文档统一使用新名称
+- 可执行文件识别新增 `llbot.exe / LLBot.exe / llbot.bat`，安装目录提示新增 `LLBot`
+- 进程识别新增 `llbot / LLBot / LuckyLilliaBot`
+- WebUI 实时发现新增 LLBot 布局：读 `bin/llbot/default_config.json` 的 `webui.port`，密码读 `data/webui_token.txt`
+- 新增 `readOneBot11Config()`：读取协议端自己的 OneBot v11 配置（`data/config/onebot11*.json`、`config/onebot11*.json`，兼容 `wsPort + token` 与 `network.websocketServers[]` 两种结构），连接时优先使用配置里的实际端口与 token，不再依赖 3001 假设
+- 「检查协议端状态」新增提示：LLBot 的 OneBot v11 需在 WebUI（默认 `http://127.0.0.1:3080`）启用「WebSocket 服务端（正向）」，端口需与插件地址一致
+
 ### 验证
 
-- `npm run validate` 10/10 PASS；`npm test` 307/307 pass（新增：WebUI 地址不预设、用户填写地址保留、`127.0.0.1:3080` 自动补 `http://`、纯协议端默认无 WebUI、`searchBackendCommand` 未知类型返回空串、命中必须是 exe/bat）
+- `npm run validate` 10/10 PASS；`npm test` 308/308 pass（新增：WebUI 地址不预设、地址保留、`readOneBot11Config` 两种结构、`searchBackendCommand` 边界）
 
 ## v1.7.14
 
